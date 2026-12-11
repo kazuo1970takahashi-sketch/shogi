@@ -88,7 +88,10 @@ jobs:
     #   （IN-APP-MODAL-001 #606 で native confirm がアプリ内モーダルへ変わった追従漏れ）。
     #   実行対象を playwright test ランナーから test/run_e2e.sh へ変更している。
     needs: [unit-test, security-scan]
-    runs-on: ubuntu-latest
+    # E2E-RUNNER-PIN-001 (2026-12-12): ubuntu-latest が 26.04 になり Playwright 1.59.1 が
+    #   「does not support chromium on ubuntu26.04-x64」で導入に失敗する（PR #988 で実測）。
+    #   24.04 に固定する。Playwright を更新したら ubuntu-latest に戻してよい。
+    runs-on: ubuntu-24.04
     # E2E-INSTALL-GUARD-001 (#918): 15 → 20。ブラウザ導入に上限付きの再試行を入れたぶんの余地。
     #   最悪ケース（PW_INSTALL_TIMEOUT × PW_INSTALL_TRIES ＋ 実測に基づく予備）がこの枠に
     #   収まることは test/test_e2e_install_guard_918.js が**計算で**固定する。
