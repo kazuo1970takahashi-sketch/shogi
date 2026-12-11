@@ -21,7 +21,7 @@ ok(RAW.indexOf('id="rep-time-preview"')>=0 && RAW.indexOf('class="rep-hint" id="
 ok(!/id="rep-title"[^>]*style="width:100%"/.test(RAW) && !/id="rep-prize"[^>]*style="width:100%"/.test(RAW),'M6 個別 inline width:100% を撤去（CSSに集約）');
 
 console.log('=== id 温存（保存/復元/bind 不変の担保） ===');
-['rep-title','rep-organizer','rep-date','rep-place','rep-start','rep-end','rep-sei','rep-fuku','rep-prize','rep-time-type','rep-time-main','rep-time-byoyomi','rep-time-byoyomi-wrap','rep-note','rep-fax','rep-office-name','rep-accounting-note','downloadReportBtn','rep-time-warning'].forEach(function(id){
+['rep-title','rep-organizer','rep-date','rep-place','rep-start','rep-end','rep-sei','rep-fuku','rep-prize','rep-time-type','rep-time-main','rep-time-byoyomi','rep-time-byoyomi-wrap','rep-note','rep-office-name','rep-accounting-note','downloadReportBtn','rep-time-warning'].forEach(function(id){
   ok(RAW.indexOf('id="'+id+'"')>=0,'ID '+id+' 温存');
 });
 

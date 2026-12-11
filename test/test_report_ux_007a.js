@@ -163,7 +163,9 @@ assert(/function\s+normalizeReportOfficeName\s*\(/.test(htmlSrc), 'A1-2 normaliz
 }
 
 // A7: form input element
-assert(/id="rep-fax"/.test(htmlSrc), 'A7-1 report form に <input id="rep-fax"> がある');
+// REPORT-FAX-FIELD-REMOVE-001: FAX番号の入力欄は撤去（帳票に出ない値だった）。state.report.fax は互換で残る。
+assert(!/id="rep-fax"/.test(htmlSrc), 'A7-1 report form に <input id="rep-fax"> が無い（撤去済み）');
+assert(!/<label>FAX番号<\/label>/.test(htmlSrc), 'A7-1b report form に「FAX番号」ラベルが無い');
 assert(/id="rep-office-name"/.test(htmlSrc), 'A7-2 report form に <input id="rep-office-name"> がある');
 
 // ============================================================
