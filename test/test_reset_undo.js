@@ -18,7 +18,7 @@ function makeEnv(){
     addEventListener(){},body:node(),head:node(),querySelector(){return null;},querySelectorAll(){return[];}};
   const win={innerWidth:1024,addEventListener(){},scrollTo(){},matchMedia(){return{matches:false,addEventListener(){}};}};
   const fn=new Function('document','window','localStorage','crypto','alert','confirm','prompt','console','Promise','setTimeout','navigator',
-    scripts()+';return {captureResetSnapshot:captureResetSnapshot,undoLastReset:undoLastReset,hasResetUndoSnapshot:hasResetUndoSnapshot,showResetUndoBanner:showResetUndoBanner,_get:function(){return state;},_set:function(v){state=v;},UNDO_KEY:UNDO_KEY,STORAGE_KEY:STORAGE_KEY};');
+    scripts()+';return {captureResetSnapshot:captureResetSnapshot,undoLastReset:undoLastReset,showResetUndoBanner:showResetUndoBanner,_get:function(){return state;},_set:function(v){state=v;},UNDO_KEY:UNDO_KEY,STORAGE_KEY:STORAGE_KEY};');
   const env=fn(doc,win,ls,{randomUUID:()=>'0'},()=>{},()=>true,()=>'',{log(){},warn(){},error(){}},Promise,cb=>0,{onLine:true});
   return {env,ls,store,doc,els};
 }
@@ -33,7 +33,7 @@ ok(!!E.store[E.env.UNDO_KEY],'C1 UNDO_KEY に退避される');
 var snap=JSON.parse(E.store[E.env.UNDO_KEY]);
 ok(snap.kind==='all'&&typeof snap.savedAt==='number'&&typeof snap.payload==='string','C2 kind/savedAt/payload を保持');
 ok(JSON.parse(snap.payload).classes.length===orig.classes.length,'C3 payload は現在 state と一致');
-ok(E.env.hasResetUndoSnapshot()===true,'C4 hasResetUndoSnapshot=true');
+// C4: hasResetUndoSnapshot は DEAD-CODE-798-S1 で撤去（呼び出し元が無かった）。退避の有無は C1 が直接見ている。
 
 console.log('=== 元に戻す（復元） ===');
 var E2=makeEnv();
@@ -45,7 +45,7 @@ var restored=E2.env._get();
 ok(restored.classes.some(function(c){return c.id==='A';}),'U1 元の state（Aクラス含む）に復元');
 ok(!E2.store[E2.env.UNDO_KEY],'U2 復元後は UNDO_KEY を消去（一段のみ）');
 ok(typeof E2.store[E2.env.STORAGE_KEY]==='string','U3 復元内容を STORAGE_KEY にも保存');
-ok(E2.env.hasResetUndoSnapshot()===false,'U4 復元後 hasResetUndoSnapshot=false');
+// U4: 同上（U2 が UNDO_KEY の消去を直接見ている）。
 
 console.log('=== 退避なしでの元に戻す（安全） ===');
 var E3=makeEnv();

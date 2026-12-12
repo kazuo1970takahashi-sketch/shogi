@@ -67,7 +67,6 @@ function loadEnv(){
      return {
        handlePpDenseTap:handlePpDenseTap,
        handlePastParticipantClassAdd:handlePastParticipantClassAdd,
-       addSelectedPastParticipants:addSelectedPastParticipants,
        showToast:showToast,
        notifyRegTapErr:notifyRegTapErr,
        BRANCH_MASTER_KEY:BRANCH_MASTER_KEY,
@@ -146,11 +145,8 @@ assert(ec._alerts.length===0, 'C1 同クラス登録済で alert なし');
 assert(toastClass(ec)==='app-toast show err'&&toastText(ec)==='架空太郎さんは既に Aクラス に登録されています。', 'C2 文言不変で toast 通知');
 
 // ---- P: addSelectedPastParticipants 未選択 ----
-const ep=loadEnv();
-ep._ctx.localStorage.setItem(ep.BRANCH_MASTER_KEY,FIX);
-ep.addSelectedPastParticipants(); // querySelectorAll('.pp-check')=[] → 未選択
-assert(ep._alerts.length===0, 'P1 未選択で alert なし');
-assert(toastText(ep)==='追加する参加者を選択してください', 'P2 未選択バリデーションは toast 通知');
+// P1・P2: addSelectedPastParticipants は DEAD-CODE-798-S1 で撤去（チェックして一括追加する UI が無く到達不能だった）。
+assert(RAW.indexOf('追加する参加者を選択してください')<0, 'P1 旧 未選択バリデーションの文言は残っていない（経路ごと撤去）');
 
 // ---- B: 仕分けB＝blocking 残置（静的確認） ----
 assert(RAW.indexOf("alert('クラス変更に失敗しました')")>=0, 'B1 クラス変更失敗（全画面時）の blocking alert は残置（L3 P2 判断）');

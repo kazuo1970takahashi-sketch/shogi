@@ -26,9 +26,10 @@ ok(env.classifyImportJson(JSON.stringify({members:[{id:'m1',name:'甲'}],players
 
 console.log('=== F: ファイル名の判別性 ===');
 ok(env.buildMasterExportFilename('2026-06-24')==='shogi_meibo_2026-06-24.json','F1 マスタ=shogi_meibo_');
-ok(RAW.indexOf("'shogi_taikai_'+y+m+d+'_'+hh+mm+'.json'")>=0,'F2 大会データ保存=shogi_taikai_');
+// F2: 大会データ保存（saveDataAsFile・shogi_taikai_）は DEAD-CODE-798-S1 で撤去（ボタンが無く到達不能だった）。
+ok(RAW.indexOf("'shogi_taikai_'+")<0,'F2 shogi_taikai_ を作る経路は残っていない');
 ok(RAW.indexOf("'shogi_backup_'+y+mo+d+'_'+hh+mm+'.json'")>=0,'F3 バックアップ=shogi_backup_（現状維持）');
-ok(/shogi_taikai_/.test(RAW)&&/shogi_meibo_/.test(RAW)&&/shogi_backup_/.test(RAW),'F4 3種が別語で判別可能');
+ok(/shogi_meibo_/.test(RAW)&&/shogi_backup_/.test(RAW),'F4 2種（マスタ／バックアップ）が別語で判別可能');
 
 console.log('=== R: ルーティング（静的検証）===');
 ok(/classifyImportJson\(text\)/.test(RAW),'R1 読込が classifyImportJson を使う');

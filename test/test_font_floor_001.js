@@ -228,8 +228,9 @@ assert(allowedNonPx.scoreboard.length > 0 && allowedNonPx.print.length > 0,
     '<input> は type を問わず inline font-size 16px 以上（§10.1 は type=file を除外していない・実測 '
     + badInputs.length + ' 件' + (badInputs.length ? ' → ' + JSON.stringify(badInputs.slice(0, 3)) : '') + '）');
   // ★ 5巡目（cowork 裁定）: >0 だと「タグごと消える／display:none が付く」変異で緑のまま通る。
-  //   現物は mi-file / p2-file の2本（grep 実測）＝厳密件数で pin する。増減はこの数字の更新＝意図の宣言。
-  assert(visibleFileInputs === 2, '可視の file input はちょうど2本（mi-file / p2-file・実測 ' + visibleFileInputs + ' 件）');
+  //   現物は mi-file の1本（grep 実測）＝厳密件数で pin する。増減はこの数字の更新＝意図の宣言。
+  //   DEAD-CODE-798-S1: p2-file は 22名取込モーダル（到達不能）ごと撤去したので 2→1。
+  assert(visibleFileInputs === 1, '可視の file input はちょうど1本（mi-file・実測 ' + visibleFileInputs + ' 件）');
   assert(fileInputsNoFs.length === 0,
     '可視の file input は inline font-size を**必ず**持つ（無ければ UA 既定 13.33px に落ちる・実測 '
     + fileInputsNoFs.length + ' 件' + (fileInputsNoFs.length ? ' → ' + JSON.stringify(fileInputsNoFs) : '') + '）');

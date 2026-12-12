@@ -132,7 +132,8 @@ function fxMaster(){
 // ---- PIN. ソース構造ピン ----
 assert(/function ppDenseSelectableClasses\(\)\{\s*return getRegistrationClassList\(\);\s*\}/.test(RAW), 'PIN-1 ppDenseSelectableClasses は getRegistrationClassList 素通し');
 assert(RAW.indexOf('※A/B 以外は登録画面の手入力で受付') < 0, 'PIN-2 旧「※A/B 以外は手入力」注記は撤去');
-assert(RAW.indexOf('function finalizeAddPastParticipants(picked,master,allEmptyYomi,cls){') >= 0, 'PIN-3 finalizeAddPastParticipants は第4引数 cls 化（#761 が自前 cls を渡せる）');
+// PIN-3: finalizeAddPastParticipants（旧 一括追加）は DEAD-CODE-798-S1 で撤去（UI から到達不能だった）。#761 の一括登録は bulkAddPlayers が自前の cls で行う。
+assert(RAW.indexOf('function finalizeAddPastParticipants(') < 0, 'PIN-3 旧 finalizeAddPastParticipants は撤去済み');
 assert(RAW.indexOf("var allowedA=(isSafeClassId(expected)||expected===null);") >= 0, 'PIN-4 verifyMasterFieldPersisted の last_class 受理集合を一般化（S03/S22 の C verify）');
 assert(RAW.indexOf("var cls=isSafeClassId(e['class'])?e['class']:null;") >= 0, 'PIN-5 ☁復元収集の class coercion を一般化（W5）');
 assert(RAW.indexOf("if(isLatestAttendance273)member.last_class=isSafeClassId(p.cls)?p.cls:null;") >= 0, 'PIN-6 📋名簿更新（W3）が isSafeClassId 化');

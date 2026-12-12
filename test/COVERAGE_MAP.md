@@ -34,7 +34,7 @@
 | **ペアリング品質** | **evaluatePairingQuality** | （直接参照なし） | **無→補強済** |
 | **支部マスタ同期** | **updateBranchMasterFromTournament / mergeTournamentParticipantsIntoMaster** | （前者=コメント言及のみ / 後者=setup import のみ） | **無/薄→補強済** |
 | **過去参加者パネル** | **buildPastParticipantsPanelHtml / matchesPastParticipantQuery** | （直接参照なし） | **無→補強済** |
-| 支部マスタ編集モーダル結線 | bindMasterEditModalEvents | （直接参照なし・bind パターン） | **無**（下記注記） |
+| 支部マスタ編集モーダル結線 | ~~bindMasterEditModalEvents~~（DEAD-CODE-798-S1 で撤去・到達不能だった） | － | －（下記注記は他の `bind*ModalEvents` に引き続き当てはまる） |
 
 ---
 

@@ -70,8 +70,6 @@ function loadEnv(){
        masterSheetDeleteSelected:masterSheetDeleteSelected,
        masterSheetRestoreSelected:masterSheetRestoreSelected,
        __setAppModalTestResolver:__setAppModalTestResolver,
-       masterSheetCycleMember:masterSheetCycleMember,
-       masterSheetCycleGrade:masterSheetCycleGrade,
        masterSheetCommitNameEdit:masterSheetCommitNameEdit,
        pushMemberEditToCloud:pushMemberEditToCloud,
        pushMemberDeleteStateToCloud:pushMemberDeleteStateToCloud,
@@ -151,16 +149,8 @@ function envWithFix(){
   e._ctx.localStorage.setItem(e.BRANCH_MASTER_KEY,fixJson());
   return e;
 }
-const c1=envWithFix();
-c1.masterSheetCycleMember('m-ka');
-assert(JSON.parse(c1._ctx.localStorage._[c1.BRANCH_MASTER_KEY]).members.filter(m=>m.id==='m-ka')[0].member==='other', 'C1 支部員セル＝タップで 支部員→他 が保存される');
-c1.masterSheetCycleMember('m-ka');
-assert(JSON.parse(c1._ctx.localStorage._[c1.BRANCH_MASTER_KEY]).members.filter(m=>m.id==='m-ka')[0].member==='member', 'C2 もう一度で 他→支部員（往復）');
-const c2=envWithFix();
-c2.masterSheetCycleGrade('m-ka');
-assert(JSON.parse(c2._ctx.localStorage._[c2.BRANCH_MASTER_KEY]).members.filter(m=>m.id==='m-ka')[0].grade==='chu', 'C3 会費セル＝一般→中学');
-c2.masterSheetCycleGrade('m-ka');c2.masterSheetCycleGrade('m-ka');
-assert(JSON.parse(c2._ctx.localStorage._[c2.BRANCH_MASTER_KEY]).members.filter(m=>m.id==='m-ka')[0].grade==='ippan', 'C4 中学→女性→一般と循環');
+// C1〜C4（セルをタップで循環切替）: masterSheetCycleMember / masterSheetCycleGrade は DEAD-CODE-798-S1 で撤去
+//   （MASTER-EDIT-FORM-001 でセル結線を外して以来 UI から到達不能だった）。
 const c3=envWithFix();
 c3._select('m-ka');c3._select('m-an');
 c3.masterSheetDeleteSelected();

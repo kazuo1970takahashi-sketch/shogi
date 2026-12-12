@@ -56,10 +56,10 @@ assert(RAW.indexOf("changePlayerClass(memberId,cls,master,state,_guestClsChg?{sk
   'S12 呼び出し元が guest 中に skipMasterUpdate を指定');
 // 経路5: 一括 yomi 補完ダイアログのスキップ
 {
-  const asp = extractFn(RAW, 'addSelectedPastParticipants') || '';
-  const g = asp.indexOf('isGuestTournament');
-  const d = asp.indexOf('openYomiInputDialog');
-  assert(g >= 0 && d > 0 && g < d, 'S13 一括 yomi 補完ダイアログは guest 中に出さず直接受付');
+  // DEAD-CODE-798-S1: 一括 yomi 補完ダイアログ（addSelectedPastParticipants / openYomiInputDialog）は経路ごと撤去
+  //   （UI から到達不能だった・作者裁定 2026-12-12）。guest 中に名簿へ書く経路がそもそも無い。
+  assert(RAW.indexOf('function addSelectedPastParticipants(') < 0 && RAW.indexOf('function openYomiInputDialog(') < 0,
+    'S13 一括 yomi 補完ダイアログの経路は撤去済み（guest 中に名簿へ書き戻す導線が無い）');
 }
 // 経路6: 名前編集「会員マスタも更新する」の非表示
 {

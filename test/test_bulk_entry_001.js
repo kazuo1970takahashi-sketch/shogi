@@ -324,9 +324,9 @@ function fxState() {
 // ============================================================
 {
   const ap = extractFn(RAW, 'addPlayer') || '';
-  const fz = extractFn(RAW, 'finalizeAddPastParticipants') || '';
   assert(ap.indexOf('bulkAddPlayers') < 0 && ap.indexOf('bulk-entry') < 0, 'K1 単発受付 addPlayer は無改変（bulk へ非依存）');
-  assert(fz.indexOf('bulkAddPlayers') < 0, 'K2 名簿からの一括受付 finalizeAddPastParticipants は無改変');
+  // K2: 旧 名簿からの一括受付 finalizeAddPastParticipants は DEAD-CODE-798-S1 で撤去（到達不能だった）。
+  assert(RAW.indexOf('function finalizeAddPastParticipants(') < 0, 'K2 旧 finalizeAddPastParticipants は撤去済み');
   assert(RAW.indexOf("document.getElementById('addBtn').addEventListener('click',addPlayer)") >= 0,
     'K3 単発追加の結線は不変');
 }

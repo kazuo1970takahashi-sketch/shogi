@@ -74,7 +74,6 @@ function loadEnv(){
      return {
        normalizeMasterFeeFields:normalizeMasterFeeFields,
        addPlayerFromMaster:addPlayerFromMaster,
-       finalizeAddPastParticipants:finalizeAddPastParticipants,
        getFee:getFee,
        normalizeState:normalizeState,
        _setState:function(s){state=s;},
@@ -171,59 +170,10 @@ CASES.forEach(function(c){
   assertEq(sPlayer && sPlayer.member, c.expMember, 'S['+c.key+'] 単発: member='+c.expMember);
   assertEq(sPlayer && sPlayer.grade,  c.expGrade,  'S['+c.key+'] 単発: grade='+c.expGrade);
 
-  // --- 一括（副作用あり）---
-  env._setState(env.normalizeState(emptyState()));
-  env.finalizeAddPastParticipants([ JSON.parse(JSON.stringify(srcMember)) ], {schema_version:1,members:[]}, false);
-  var aList = env._getState().players.A;
-  var bPlayer = null;
-  for(var i=0;i<aList.length;i++){ if(aList[i] && aList[i].member_id===srcMember.id){ bPlayer=aList[i]; break; } }
-  assert(bPlayer!==null, 'B['+c.key+'] 一括追加で player が1名 state に入る');
-  assertEq(bPlayer && bPlayer.member, c.expMember, 'B['+c.key+'] 一括: member='+c.expMember+'（旧ハードコード回帰）');
-  assertEq(bPlayer && bPlayer.grade,  c.expGrade,  'B['+c.key+'] 一括: grade='+c.expGrade+'（旧ハードコード回帰）');
-
-  // --- EQ: 両経路の値が一致し、getFee も一致（会費が単発・一括で揃う）---
-  assertEq(bPlayer && bPlayer.member, sPlayer && sPlayer.member, 'EQ['+c.key+'] member が単発=一括で一致');
-  assertEq(bPlayer && bPlayer.grade,  sPlayer && sPlayer.grade,  'EQ['+c.key+'] grade が単発=一括で一致');
-  var sFee = env.getFee(sPlayer.member, sPlayer.grade);
-  var bFee = env.getFee(bPlayer.member, bPlayer.grade);
-  assertEq(bFee, sFee,    'EQ['+c.key+'] getFee が単発=一括で一致');
-  assertEq(bFee, c.expFee,'EQ['+c.key+'] getFee='+c.expFee+'円（正しい会費）');
+  // 一括（B / EQ / BATCH）: finalizeAddPastParticipants は DEAD-CODE-798-S1 で撤去（UI から到達不能だった）。
+  //   単発側の期待値に加えて、会費が正しいことだけ残す。
+  assertEq(env.getFee(sPlayer.member, sPlayer.grade), c.expFee, 'S['+c.key+'] 単発: getFee='+c.expFee+'円（正しい会費）');
 });
-
-// =====================================================================
-// BATCH. 一括で chu / josei / other / ippan を同時追加 → 各自が保持される
-//   （旧バグなら全員 member:'member'/grade:'ippan' に潰れる。negative control）
-// =====================================================================
-(function(){
-  var picked = [
-    mkMember({id:'b-chu',   name:'架空中学', member:'member', grade:'chu'}),
-    mkMember({id:'b-josei', name:'架空女子', member:'member', grade:'josei'}),
-    mkMember({id:'b-other', name:'架空外部', member:'other',  grade:'ippan'}),
-    mkMember({id:'b-ippan', name:'架空一般', member:'member', grade:'ippan'})
-  ];
-  env._setState(env.normalizeState(emptyState()));
-  env.finalizeAddPastParticipants(picked, {schema_version:1,members:[]}, false);
-  var A = env._getState().players.A;
-  function find(mid){ for(var i=0;i<A.length;i++){ if(A[i]&&A[i].member_id===mid) return A[i]; } return null; }
-  assertEq(A.length, 4, 'BATCH-0 4名すべて追加（重複スキップ無し）');
-
-  var pc=find('b-chu'), pj=find('b-josei'), po=find('b-other'), pi=find('b-ippan');
-  assert(pc&&pc.grade==='chu'&&pc.member==='member',   'BATCH-1 中学生は grade=chu/member=member を保持（会費0円）');
-  assert(pj&&pj.grade==='josei'&&pj.member==='member', 'BATCH-2 女性は grade=josei/member=member を保持');
-  assert(po&&po.member==='other'&&po.grade==='ippan',  'BATCH-3 支部員以外は member=other を保持（会費1000円）');
-  assert(pi&&pi.member==='member'&&pi.grade==='ippan', 'BATCH-4 一般・支部員はそのまま');
-
-  // 旧バグの否定: 中学生・女性・支部員以外が「一般・支部員」に潰れていない
-  assert(!(pc.grade==='ippan'&&pc.member==='member'), 'BATCH-5 [回帰] 中学生が一般・支部員に潰れない');
-  assert(!(pj.grade==='ippan'),                       'BATCH-6 [回帰] 女性が ippan に潰れない');
-  assert(!(po.member==='member'),                     'BATCH-7 [回帰] 支部員以外が支部員に潰れない');
-
-  // 会費が個別に正しい（旧バグは全員 member/ippan＝一律500円なので 0円・1000円を出せない）。
-  assertEq(env.getFee(pc.member,pc.grade), 0,    'BATCH-8 中学生会員の会費=0円（旧バグなら500円）');
-  assertEq(env.getFee(po.member,po.grade), 1000, 'BATCH-9 一般・支部員以外の会費=1000円（旧バグなら500円）');
-  var total = env.getFee(pc.member,pc.grade)+env.getFee(pj.member,pj.grade)+env.getFee(po.member,po.grade)+env.getFee(pi.member,pi.grade);
-  assertEq(total, 1500, 'BATCH-10 4名の会費合計=1500円（chu0+josei0+other1000+ippan500）');
-})();
 
 console.log('  過去参加者 一括追加 会費区分引き継ぎ テスト: PASS '+pass+'件 / FAIL '+fail+'件');
 process.exit(fail ? 1 : 0);
