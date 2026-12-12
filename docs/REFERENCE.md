@@ -87,7 +87,7 @@
 - 設計 = `docs/specs/20260617_frp_design_002_post_225_partial_first_round.md` / `..._frp_impl_004_save_restore_regenerate_design.md`。
 
 ### 4.3 1局目逐次手合（PROGRESSIVE-PAIRING / 受付順で2人ずつ・まとめて）
-- `onClickAddOneTable(cls)`（`addTableBtn_`）— 受付順の先頭2名で1卓を追加（押すたびに次）。
+- ~~`onClickAddOneTable(cls)`~~（`addTableBtn_`）— 旧「1卓追加」。ボタンは撤去済みで、ハンドラも DEAD-CODE-798-S3A（#798）で撤去した。
 - `onClickAddAllTables(cls)`（`addAllTablesBtn_`）— 未手合いをまとめて1局目作成。
 - いずれも既存 builder/append（FRP 系）に委譲し、`generatePairing`/`startTournamentForClass` は無改変。
 - 確定仕様 = `ai-requests/2026-06-20_progressive-pairing-CONFIRMED-spec.md`（リポジトリ運用 QUEUE 側）。

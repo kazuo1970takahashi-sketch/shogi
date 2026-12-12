@@ -14,7 +14,7 @@
 //     P2-4 重複防止: 既に1局目に入った参加者は対象外。まとめて連打で増えない。
 //     P2-5 クラス独立: A の「まとめて」は B に波及しない・クラスまたぎ卓なし。
 //     P2-6 既存非回帰: generatePairing 無改変・旧開始関数を呼ばない・既存 append/builder に委譲・
-//          選択式 frpAddBtn_/onClickAppendFirstRound・P1 onClickAddOneTable 健在。
+//          選択式 frpAddBtn_/onClickAppendFirstRound（旧 P1 onClickAddOneTable は DEAD-CODE-798-S3A で撤去）。
 //     P2-7 reload: まとめて作成済み卓は normalizeState 往復で復元・待機は派生・A/B 非混線。
 //     P2-8 confirm/reentry: confirm 1回・件数/氏名/非破壊・奇数時は待機者明示・連打/再入で二重 append しない。
 //     BIND: addAllTablesBtn_ の id・文言・disabled（未手合い<2）・render 後 bind・P1 ボタンと併置。
@@ -90,7 +90,6 @@ function loadEnv(opts){
        startClassPartial:startClassPartial,
        buildFirstRoundPartialPairs:buildFirstRoundPartialPairs,
        appendFirstRoundPairs:appendFirstRoundPairs,
-       onClickAddOneTable:onClickAddOneTable,
        onClickAddAllTables:onClickAddAllTables,
        onClickAppendFirstRound:onClickAppendFirstRound,
        shouldShowRegenerateButton:shouldShowRegenerateButton,
@@ -232,8 +231,9 @@ function fnBody(name){
   ];
   s.classes[0].started=true; s.started=true;
   env._setState(s);
-  env.onClickAddOneTable('A');   // P1: (a1,a2)
-  assert(env._getState().pairings.A.length===1, 'P2-3-1 P1「1卓追加」で1卓 (a1,a2)');
+  // DEAD-CODE-798-S3A: 旧 P1「1卓追加」ハンドラは撤去。先に1卓ある状態は、生きている部品の直接呼び出しで作る。
+  env.appendFirstRoundPairs('A', env.buildFirstRoundPartialPairs(env.getUnassignedFirstRoundPlayers('A').slice(0,2)).pairs);   // (a1,a2)
+  assert(env._getState().pairings.A.length===1 && env._getState().pairings.A[0].p1==='a1' && env._getState().pairings.A[0].p2==='a2', 'P2-3-1 先に1卓 (a1,a2) がある状態');
   const firstTable = env._getState().pairings.A[0];
   env.onClickAddAllTables('A');  // P2: 残り (a3,a4)(a5,a6)
   const all = env._getState().pairings.A;
@@ -304,10 +304,8 @@ function fnBody(name){
   const gpBody = fnBody('generatePairing');
   assert(gpBody.indexOf('onClickAddAllTables')<0 && gpBody.indexOf('appendFirstRoundPairs')<0, 'P2-6-5 generatePairing 本体は逐次手合いの語を含まない（無改変）');
 
-  // 既存の選択式 append（onClickAppendFirstRound）と P1（onClickAddOneTable）は健在
+  // 既存の選択式 append（onClickAppendFirstRound）は健在。P2-6-6（旧 P1 onClickAddOneTable の健在確認）は DEAD-CODE-798-S3A で削除（関数ごと撤去）。
   const env2 = loadEnv(); startedClass(env2,'A',[]);
-  env2.onClickAddOneTable('A');
-  assert(env2._getState().pairings.A.length===1, 'P2-6-6 P1 onClickAddOneTable は無改変で従来どおり1卓');
   assert(typeof env2.onClickAppendFirstRound==='function', 'P2-6-7 選択式 onClickAppendFirstRound は健在（純追加で壊さない）');
 }
 
@@ -347,7 +345,7 @@ function fnBody(name){
   assert(secA.indexOf('addTableBtn_A')<0, 'BIND5 ①「1卓追加」(addTableBtn_)は撤去済み（②のみ）');
   // 未手合い1名のときは disabled（B に1卓作って b3 を1名残す）
   const env2 = loadEnv(); env2._setState(env2.normalizeState(fxState())); env2.startClassPartial('B');
-  env2.onClickAddOneTable('B'); // b1,b2 → b3 のみ残る
+  env2.appendFirstRoundPairs('B', env2.buildFirstRoundPartialPairs(env2.getUnassignedFirstRoundPlayers('B').slice(0,2)).pairs); // b1,b2 → b3 のみ残る
   const secB = env2.buildFirstRoundPartialSectionHtml('B');
   assert(/addAllTablesBtn_B[^>]*disabled/.test(secB), 'BIND6 未手合い1名のとき addAllTablesBtn は disabled');
   // 選択式ボタン(frpAddBtn_)も併置されたまま（純追加・既存導線を壊さない）

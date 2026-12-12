@@ -9,7 +9,7 @@
 //     CSS. .app-modal-box ルールに max-height:85vh / overflow-y:auto がピン留めされている（YOMI 上書き確認等の長文も同 CSS で救済）。
 //     SUM. 要約挙動: 5組以下=全列挙・「ほか」行なし（少人数の見た目不変）／6組以上=先頭5組＋「…ほかM組」1行／
 //          待機行・末尾の非破壊文言（「作成済みの対局・結果は変更されません」）は人数によらず不変。
-//     PIN. 呼び出し3箇所（onClickAppendFirstRound / onClickAddOneTable / onClickAddAllTables）の
+//     PIN. 呼び出し2箇所（onClickAppendFirstRound / onClickAddAllTables。旧 onClickAddOneTable は DEAD-CODE-798-S3A で撤去）の
 //          appConfirm(buildFrpAppendConfirmMessage(...)) 結線が不変（IN-APP-MODAL-001 #606 の構造を壊していない）。
 //   データは完全架空のみ。
 var fs = require('fs');
@@ -89,13 +89,13 @@ if(buildMsg){
   assert(mBig.split('\n').length <= 10, 'SUM-D6 全体行数が10行以下（375×667 でもボタンが画面内）');
   assert(mBig.indexOf('架空p11 vs 架空p12') < 0, 'SUM-D7 6組目以降の氏名は列挙されない');
 
-  // SUM-E. 1組（onClickAddOneTable 相当）: 従来どおり
+  // SUM-E. 1組（選んで追加で 2 名を選んだ場合に相当）: 従来どおり
   var m1 = buildMsg('B', mkPairs(1), null);
   assert(m1.indexOf('1組（2名）を1局目に追加します。') === 0 && pairLines(m1).length === 1 && m1.indexOf('…ほか') < 0, 'SUM-E1 1組は従来どおり全列挙');
 }
 
 // ---- PIN. 呼び出し結線 不変（#606 の appConfirm 化を壊していない） ----
-assert(count(RAW, 'appConfirm(buildFrpAppendConfirmMessage(cls,built.pairs,built.leftover),function(_ok){') === 3, 'PIN1 3関数とも appConfirm(buildFrpAppendConfirmMessage(...)) のまま');
+assert(count(RAW, 'appConfirm(buildFrpAppendConfirmMessage(cls,built.pairs,built.leftover),function(_ok){') === 2, 'PIN1 2関数とも appConfirm(buildFrpAppendConfirmMessage(...)) のまま（旧 onClickAddOneTable は DEAD-CODE-798-S3A で撤去＝3→2）');
 
 console.log('SCALE-MODAL-001: PASS ' + pass + '件 / FAIL ' + fail + '件');
 process.exit(fail > 0 ? 1 : 0);

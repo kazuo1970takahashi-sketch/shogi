@@ -50,6 +50,7 @@
     "",
     "DEAD-CODE-798-S1（2026-12-12）: #798 の掃除・第1便。19 関数（静的 16・実行時 3）と死んだ結線 1 本を削除し、該当エントリをこのリストから外した。機能欠落クラスタ 6（受付の一括ふりがな補完）は作者裁定「消す」。",
     "DEAD-CODE-798-S2（2026-12-12）: #798 の掃除・第2便。13 関数（静的 7・実行時 6）と死んだ結線 1 本（#masterMigrateBtn）を削除し、該当エントリを外した。onClickAddOneTable と openLoadModal / loadData / #loadFile は、ペアリング系・復元系のテストと検査道具に絡むため作者判断待ちで据え置き。",
+    "DEAD-CODE-798-S3A（2026-12-13）: onClickAddOneTable を削除し、エントリを外した（作者と書き直し方を決めてから実施）。",
     "",
     "**このリストの関数を消す・直すのは Issue #798 側の別判断。この検査では触らない。**"
   ],
@@ -57,13 +58,25 @@
     "issue": "#798",
     "source": "ai-requests/2026-08-01_claude-code_cleanup-deadcode-001_RESULT.md",
     "recorded_at": "2026-08-01",
-    "revised_at": "2026-12-12",
-    "revised_by": "DEAD-CODE-798-S2",
+    "revised_at": "2026-12-13",
+    "revised_by": "DEAD-CODE-798-S3A",
     "revision_note": "走査の穴を塞ぐたびに取り直した実測値。001b で (a) 文字列リテラル内の識別子 (b) 連結セレクタ、001c で (c) HTML マークアップ (d) 起動経路 (e) 死んだ領域の終端 を修正した。#798 に記録された 静的 26 / 合計 35 は過小。001d で単一の面レクサへ全面移行して取り直したが、実測値は 001c と同一。",
     "migration_oracle": "001d の面レクサ vs 001c の lexBlock: JS 面の文字分類 791,664 文字で不一致 0 ／「参照として数えるか」の判定は全 859,767 文字で不一致 0 ／解析結果（scriptBlocks・関数数・root・静的/実行時到達不能・死んだ結線・死んだ領域・全 580 関数の参照内訳）も全一致。面の完全性は未分類 0・総延長 = ファイル長 859,767。",
     "target_commit": "5bbf60c0ffab79190f485e0d15f188c993b64c80",
-    "static_unreachable": 6,
+    "static_unreachable": 5,
     "static_unreachable_revisions": [
+      {
+        "value": 5,
+        "names": [
+          "openLoadModal",
+          "__setAppModalTestResolver",
+          "__resolveAppModal",
+          "_resetSaveWarningAggregationState",
+          "__setAuthClientTestFactory"
+        ],
+        "reason": "DEAD-CODE-798-S3A（#798 の掃除・第3便 A）で onClickAddOneTable（旧「1卓追加」ハンドラ）を削除した。静的到達不能 6→5 件。#274 のクロス再入テストは残る 2 導線（選んで追加・まとめて）どうしに書き直し、独立フラグの変異で X1・X2・X3 が赤になることを確認済み。残る静的 5 件はテスト専用フック 4 と openLoadModal。",
+        "date": "2026-12-13"
+      },
       {
         "value": 6,
         "names": [
@@ -225,11 +238,6 @@
     "reason": "PHASE1-REACH-001c/001d 時点の実測 40 件（静的 30 ＋ 実行時 10）＋ 運用余裕 8 件。意図的な温存が増えても allowlist への追記だけで緑にできる幅を確保する。001d 以降この超過は warn（CI は落とさない）。"
   },
   "static": [
-    {
-      "name": "onClickAddOneTable",
-      "category": "temporarily-preserved",
-      "reason": "温存マーカーあり: L10919-10920「①「1卓追加」の UI 導線は撤去 … ハンドラ onClickAddOneTable は #274 多重実行防止テスト等の回帰資産として温存（UI からは未バインド）」。test_progressive_pairing_p1/p2 ほか 5 本が参照している。"
-    },
     {
       "name": "openLoadModal",
       "category": "temporarily-preserved",
