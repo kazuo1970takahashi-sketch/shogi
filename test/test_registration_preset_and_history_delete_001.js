@@ -72,7 +72,8 @@ assert(SRC.indexOf("inpClass.value=member.last_class")===-1,'PRESET-SRC-1 onSugg
 // 「highlight=false で中立表示」ではなく「強調コード・ボタン生成コードが存在しない」ことを検証する。
 assert(SRC.indexOf("var highlight=(m.last_class===cls)")===-1&&SRC.indexOf("btn.className='suggest-add-btn'")===-1,'PRESET-SRC-2 サジェスト A/B ボタンの last_class 強調が復活していない（#599 でボタン自体を廃止）');
 assert(SRC.indexOf("var cls=(m.last_class==='A'||m.last_class==='B')?m.last_class:'A';")===-1,'PRESET-SRC-3 過去参加者一括追加の last_class 既定割当が除去');
-assert((SRC.match(/PRESET-REMOVE-001/g)||[]).length>=3,'PRESET-SRC-4 3経路すべてに PRESET-REMOVE-001 マーカーがある');
+// DEAD-CODE-798-S1: 3経路目（過去参加者一括追加＝finalizeAddPastParticipants）は関数ごと撤去したので、マーカーは残る2経路ぶん。
+assert((SRC.match(/PRESET-REMOVE-001/g)||[]).length>=2,'PRESET-SRC-4 残る2経路に PRESET-REMOVE-001 マーカーがある（3経路目は経路ごと撤去）');
 
 // ============================================================
 // PRESET-KEEP: 参考表示（テキスト・バッジ）は残す。

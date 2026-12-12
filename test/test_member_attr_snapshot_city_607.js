@@ -11,7 +11,8 @@ function eq(a,b,m){ok(a===b,m+' → 期待「'+b+'」実際「'+a+'」');}
 
 // ---- 静的アサート: city スナップショットが3登録経路に存在 ----
 ok(RAW.indexOf('city:normalizeCity(member.city)')>=0,'S1 addPlayerFromMaster(単発) が master member の city を写す');
-ok(RAW.indexOf('city:normalizeCity(m.city)')>=0,'S2 finalizeAddPastParticipants(一括) が city を写す');
+// S2: 一括（finalizeAddPastParticipants）は DEAD-CODE-798-S1 で経路ごと撤去（UI から到達不能だった）。登録経路は残る2つ（S1・S3）。
+ok(RAW.indexOf('function finalizeAddPastParticipants(')<0,'S2 旧 一括経路 finalizeAddPastParticipants は撤去済み');
 ok(RAW.indexOf('newPlayer.city=normalizeCity(suggestSelected&&suggestSelected.city)')>=0,'S3 手動 addPlayer が一致サジェストから city を写す');
 ok(/function normalizeCity\(/.test(RAW),'S4 normalizeCity 基盤が存在');
 

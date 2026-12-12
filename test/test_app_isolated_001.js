@@ -56,9 +56,9 @@ const TARGET_FUNCTIONS = [
   'getFee', 'confirmBulkEntry', 'updateBulkEntryPreview', 'openBulkEntryFullscreen', 'collectBulkEntryRows',
   'findMemberCandidates', 'attachMemberIdToPlayer', 'addTournamentIdOnce', 'recalcMemberAttendance',
   'attachMasterSyncCounts', 'readMasterSyncCounts', 'updateBranchMasterFromTournament', 'showToast',
-  'renderBulkEntryButton', 'bulkEntryErrorLabel', 'addPlayer', 'finalizeAddPastParticipants',
+  'renderBulkEntryButton', 'bulkEntryErrorLabel', 'addPlayer',
   // test_guest_tournament_001
-  'syncBranchMasterOnSave', 'saveData', 'addSelectedPastParticipants', 'buildMasterSyncModalHtml',
+  'syncBranchMasterOnSave', 'saveData', 'buildMasterSyncModalHtml',
   'sendTournamentToCloud', 'onChangeTournamentKind', 'renderTournamentKindControl', 'renderGuestModeUI',
   'resetAll', 'isGuestTournament', 'formatMasterSyncResultToast',
   // test_cloud_history_scoreboard_765（ソース検査のみ）

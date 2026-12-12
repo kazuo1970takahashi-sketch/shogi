@@ -48,7 +48,7 @@
     "実測値はここでも変わらない（静的 30 / 実行時 10 / 結線 5 / 関数 580）。allowlist は",
     "hasResetUndoSnapshot の reason に根拠参照（#798）を足した 1 箇所だけの変更。",
     "",
-    "DEAD-CODE-798-S1（2026-12-12）: #798 の掃除・第1便。13 関数（静的 10・実行時 3）と死んだ結線 1 本を削除し、該当エントリをこのリストから外した。",
+    "DEAD-CODE-798-S1（2026-12-12）: #798 の掃除・第1便。19 関数（静的 16・実行時 3）と死んだ結線 1 本を削除し、該当エントリをこのリストから外した。機能欠落クラスタ 6（受付の一括ふりがな補完）は作者裁定「消す」。",
     "",
     "**このリストの関数を消す・直すのは Issue #798 側の別判断。この検査では触らない。**"
   ],
@@ -61,10 +61,10 @@
     "revision_note": "走査の穴を塞ぐたびに取り直した実測値。001b で (a) 文字列リテラル内の識別子 (b) 連結セレクタ、001c で (c) HTML マークアップ (d) 起動経路 (e) 死んだ領域の終端 を修正した。#798 に記録された 静的 26 / 合計 35 は過小。001d で単一の面レクサへ全面移行して取り直したが、実測値は 001c と同一。",
     "migration_oracle": "001d の面レクサ vs 001c の lexBlock: JS 面の文字分類 791,664 文字で不一致 0 ／「参照として数えるか」の判定は全 859,767 文字で不一致 0 ／解析結果（scriptBlocks・関数数・root・静的/実行時到達不能・死んだ結線・死んだ領域・全 580 関数の参照内訳）も全一致。面の完全性は未分類 0・総延長 = ファイル長 859,767。",
     "target_commit": "5bbf60c0ffab79190f485e0d15f188c993b64c80",
-    "static_unreachable": 19,
+    "static_unreachable": 13,
     "static_unreachable_revisions": [
       {
-        "value": 19,
+        "value": 13,
         "names": [
           "buildPastParticipantsPanelHtml",
           "_ppCompareAllRow",
@@ -78,15 +78,9 @@
           "__setAppModalTestResolver",
           "__resolveAppModal",
           "_resetSaveWarningAggregationState",
-          "__setAuthClientTestFactory",
-          "addSelectedPastParticipants",
-          "finalizeAddPastParticipants",
-          "openYomiInputDialog",
-          "applyYomiInputsToMaster",
-          "buildYomiInputModalHtml",
-          "bindYomiInputModalEvents"
+          "__setAuthClientTestFactory"
         ],
-        "reason": "DEAD-CODE-798-S1（#798 の掃除・第1便）で静的到達不能 10 関数を shogi_v4.html から削除した（22名取込クラスタ 6・masterSheetCycleMember/Grade・saveDataAsFile・hasResetUndoSnapshot）。静的到達不能 29→19 件。同じ便で実行時到達不能の旧 F7 編集モーダル 3 関数と .master-edit-btn の結線も削除（runtime 10→7・bindings 5→4）。allowlist の該当エントリも同時に削除（R5 が要求）。",
+        "reason": "DEAD-CODE-798-S1（#798 の掃除・第1便）で静的到達不能 16 関数を shogi_v4.html から削除した（22名取込クラスタ 6・masterSheetCycleMember/Grade・saveDataAsFile・hasResetUndoSnapshot・受付の一括ふりがな補完クラスタ 6＝作者裁定 2026-12-12「消す」）。静的到達不能 29→13 件。同じ便で実行時到達不能の旧 F7 編集モーダル 3 関数と .master-edit-btn の結線も削除（runtime 10→7・bindings 5→4）。allowlist の該当エントリも同時に削除（R5 が要求）。",
         "date": "2026-12-12"
       },
       {
@@ -281,36 +275,6 @@
       "name": "__setAuthClientTestFactory",
       "category": "test-only-hook",
       "reason": "テスト専用フック（L11732「テスト容易性: __setAuthClientTestFactory で mock client を注入（実 createClient を経由しない）」）。依存テスト: test_in_app_auth_001.js / test_in_app_auth_002_login.js。"
-    },
-    {
-      "name": "addSelectedPastParticipants",
-      "category": "functional-loss-pending",
-      "reason": "Issue #798 で判断保留（2026年9月大会後）。機能欠落クラスタの起点＝参照ゼロ。旧「名簿から複数選択→追加」の導線で、現行 UI（handlePpDenseTap の直接受付）に置き換わったが温存マーカーが無い。"
-    },
-    {
-      "name": "finalizeAddPastParticipants",
-      "category": "functional-loss-pending",
-      "reason": "Issue #798 で判断保留（2026年9月大会後）。唯一の呼び出し元が addSelectedPastParticipants。#790 ③ のゲスト大会 warn 注記（L4046-4048）がここにあり、構造的に表示不可能であることが実機で確認済み。"
-    },
-    {
-      "name": "openYomiInputDialog",
-      "category": "functional-loss-pending",
-      "reason": "Issue #798 で判断保留（2026年9月大会後）。受付時の一括ふりがな補完ダイアログの coordinator。呼び出し元は addSelectedPastParticipants のみ。"
-    },
-    {
-      "name": "applyYomiInputsToMaster",
-      "category": "functional-loss-pending",
-      "reason": "Issue #798 で判断保留（2026年9月大会後）。ダイアログ入力をマスタへ書き戻す純関数。呼び出し元は addSelectedPastParticipants のみ。"
-    },
-    {
-      "name": "buildYomiInputModalHtml",
-      "category": "functional-loss-pending",
-      "reason": "Issue #798 で判断保留（2026年9月大会後）。ふりがな入力ダイアログの builder。呼び出し元は openYomiInputDialog のみ。"
-    },
-    {
-      "name": "bindYomiInputModalEvents",
-      "category": "functional-loss-pending",
-      "reason": "Issue #798 で判断保留（2026年9月大会後）。ふりがな入力ダイアログの bind。呼び出し元は openYomiInputDialog のみ。"
     }
   ],
   "runtime": [

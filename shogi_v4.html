@@ -614,7 +614,7 @@ body.live-qr-open{overflow:hidden}
   </div>
 </div>
 <!-- BULK-ENTRY-001 (#761): まとめて登録（エクセルから貼り付け）全画面ビュー（#pp-fullscreen と同型の fixed overlay・既定非表示・no-print）。
-     貼り付け→プレビュー→確定の2段構え（finalizeAddPastParticipants と同思想）。プレビュー表（#bulk-entry-preview）は
+     貼り付け→プレビュー→確定の2段構え（旧 finalizeAddPastParticipants（DEAD-CODE-798-S1 で撤去） と同思想）。プレビュー表（#bulk-entry-preview）は
      updateBulkEntryPreview が DOM API（textContent）で描画し、innerHTML への自由文流入を作らない。
      マスタ（会員名簿）は読みも書きもしない＝通常/ゲスト大会どちらでも同一動作。 -->
 <div id="bulk-entry-fullscreen" class="no-print" aria-hidden="true" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:#eef2f7;z-index:9500;overflow-y:auto;-webkit-overflow-scrolling:touch">
@@ -3253,12 +3253,12 @@ function attachMemberIdToPlayer(player,member){
 }
 
 // PAST-ADD-FEE-INHERIT-001: 支部マスタ member の会費区分（member / grade）を当日 player レコードへ
-//   写し込むときの唯一の正規化。単発追加 addPlayerFromMaster と一括追加 finalizeAddPastParticipants の
+//   写し込むときの唯一の正規化。単発追加 addPlayerFromMaster と一括追加 旧 finalizeAddPastParticipants（DEAD-CODE-798-S1 で撤去） の
 //   両方から呼び、両経路が必ず同じ会費区分（＝同じ getFee 結果）を出すことを保証する。
 //   - member: 'other'（支部員以外）のみ非既定。それ以外（未定義含む）は 'member'。
 //   - grade : 'chu'（中学生以下）/ 'josei'（女性）は保持。それ以外（未定義・段位など）は 'ippan'。
 //   addPlayerFromMaster は #326（FEE-JOSEI-001）で既に chu/josei/ippan/other を保持済みのため、本 helper は
-//   その純抽出＝単発側は byte 同値。新たに会費区分を取りこぼさなくなるのは一括 finalizeAddPastParticipants
+//   その純抽出＝単発側は byte 同値。新たに会費区分を取りこぼさなくなるのは一括 旧 finalizeAddPastParticipants（DEAD-CODE-798-S1 で撤去）
 //   側（旧 member:'member'/grade:'ippan' ハードコードを解消し、master の member/grade を引き継ぐ）。
 function normalizeMasterFeeFields(masterMember){
   var rawMember=masterMember&&masterMember.member;
@@ -4301,191 +4301,6 @@ function handlePastParticipantClassAdd(memberId,cls){
   });
 }
 
-// 仕様書 v6 §3.1 / §4.2: F4 ふりがな入力ダイアログ（build/bind/coordinator パターン）
-function buildYomiInputModalHtml(members){
-  var ms=Array.isArray(members)?members:[];
-  var html='<div style="background:#fff;border-radius:12px;padding:24px;width:380px;max-width:90vw;max-height:85vh;overflow-y:auto">';
-  html+='<h3 style="margin-bottom:8px;font-size:16px;font-weight:500;color:#1F3864">ふりがなを入力してください</h3>';
-  // ChatGPT M1 反映: 説明強化
-  html+='<p style="font-size:15px;color:#555;line-height:1.6;margin-bottom:12px">ふりがなを入れると、次回から50音タブ・ふりがな検索で探しやすくなります。空欄のままでも追加できます。</p>';
-  html+='<div style="margin-bottom:12px">';
-  for(var i=0;i<ms.length;i++){
-    var m=ms[i]||{};
-    html+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">';
-    html+='<span style="min-width:6em;font-size:15px">'+escapeHtml(m.name||'')+'</span>';
-    html+='<span style="color:#888;font-size:15px">→</span>';
-    html+='<input type="text" inputmode="kana" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" class="yomi-input" data-mid="'+escapeHtml(m.id||'')+'" placeholder="さとうたろう" style="flex:1;min-width:8em;padding:6px 8px;border:1px solid #ccc;border-radius:6px;font-size:16px">';
-    html+='</div>';
-  }
-  html+='</div>';
-  html+='<div style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:6px">';
-  html+='<button type="button" id="yomi-cancel" style="padding:8px 16px;border-radius:8px;border:1px solid #ccc;background:#fff;font-size:15px;cursor:pointer">キャンセル</button>';
-  html+='<button type="button" class="btn-primary" id="yomi-add">追加する</button>';
-  html+='</div>';
-  // ChatGPT M1 反映: キャンセルの意味補足
-  html+='<p style="font-size:15px;color:#888;line-height:1.5;margin:0">キャンセルすると、選択した参加者は追加されません。</p>';
-  html+='</div>';
-  return html;
-}
-
-function bindYomiInputModalEvents(callback){
-  function close(){var m=document.getElementById('yomi-modal');if(m&&m.remove)m.remove();}
-  var cancelBtn=document.getElementById('yomi-cancel');
-  if(cancelBtn)cancelBtn.addEventListener('click',function(){
-    close();
-    if(typeof callback==='function')callback(null,true);
-  });
-  var addBtn=document.getElementById('yomi-add');
-  if(addBtn)addBtn.addEventListener('click',function(){
-    var inputs=document.querySelectorAll('.yomi-input');
-    var yomiInputs={};
-    for(var i=0;i<inputs.length;i++){
-      var mid=inputs[i].getAttribute?inputs[i].getAttribute('data-mid'):'';
-      if(mid)yomiInputs[mid]=inputs[i].value||'';
-    }
-    close();
-    if(typeof callback==='function')callback(yomiInputs,false);
-  });
-}
-
-function openYomiInputDialog(members,callback){
-  var existing=document.getElementById('yomi-modal');
-  if(existing&&existing.remove)existing.remove();
-  var modal=document.createElement('div');
-  modal.id='yomi-modal';
-  modal.style.cssText='position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
-  modal.innerHTML=buildYomiInputModalHtml(members);
-  document.body.appendChild(modal);
-  bindYomiInputModalEvents(callback);
-}
-
-// 仕様書 v6 §3.1: ダイアログで入力された yomi をマスタへ反映（純粋関数化してテスト可能に）
-// yomiInputs は {member_id: rawInputString} のマップ。
-// 戻り値: {allEmpty, updatedCount}（M4 通知判定で使う）
-function applyYomiInputsToMaster(master,yomiEmptyMembers,yomiInputs){
-  var allEmpty=true;
-  var updatedCount=0;
-  if(!master||!Array.isArray(master.members))return {allEmpty:true,updatedCount:0};
-  var ems=Array.isArray(yomiEmptyMembers)?yomiEmptyMembers:[];
-  for(var k=0;k<ems.length;k++){
-    var em=ems[k]||{};
-    var raw=(yomiInputs&&yomiInputs[em.id])||'';
-    var normalized=normalizeYomi(raw);
-    if(!normalized)continue;
-    allEmpty=false;
-    for(var mi=0;mi<master.members.length;mi++){
-      if(master.members[mi].id===em.id){
-        master.members[mi].yomi=normalized;
-        updatedCount++;
-        break;
-      }
-    }
-  }
-  return {allEmpty:allEmpty,updatedCount:updatedCount};
-}
-
-function addSelectedPastParticipants(){
-  var master=loadBranchMaster();
-  var checks=document.querySelectorAll('.pp-check');
-  var picked=[];
-  for(var i=0;i<checks.length;i++){
-    if(!checks[i].checked)continue;
-    var mid=checks[i].getAttribute('data-mid');
-    for(var j=0;j<master.members.length;j++){
-      if(master.members[j].id===mid){picked.push(master.members[j]);break;}
-    }
-  }
-  if(picked.length===0){notifyRegTapErr('追加する参加者を選択してください');return;} // REG-ALERT-TOAST-001 (#740)
-  // 仕様書 v6 §3.1: yomi 空の人だけダイアログを出す（方式 Y）
-  var yomiEmpty=picked.filter(function(m){return !normalizeYomi(m.yomi);});
-  // GUEST-TOURNAMENT-MODE-001 (#760): ゲスト大会中は一括 yomi 補完ダイアログ（applyYomiInputsToMaster→
-  //   saveBranchMaster＝マスタ書込）を出さずにそのまま受付する。yomi 空のまま追加された場合は
-  //   従来の allEmpty 警告（「他」タブ表示の案内）だけ出す。
-  if((typeof isGuestTournament==='function')&&isGuestTournament(state)){
-    finalizeAddPastParticipants(picked,master,yomiEmpty.length>0,(typeof ppDenseActiveCls==='function')?ppDenseActiveCls():'A');
-    return;
-  }
-  if(yomiEmpty.length===0){
-    finalizeAddPastParticipants(picked,master,false,(typeof ppDenseActiveCls==='function')?ppDenseActiveCls():'A');
-    return;
-  }
-  openYomiInputDialog(yomiEmpty,function(yomiInputs,isCancel){
-    if(isCancel)return;  // ChatGPT M1 反映: キャンセルは何もしない
-    var result=applyYomiInputsToMaster(master,yomiEmpty,yomiInputs||{});
-    if(result.updatedCount>0)saveBranchMaster(master);
-    finalizeAddPastParticipants(picked,master,result.allEmpty,(typeof ppDenseActiveCls==='function')?ppDenseActiveCls():'A');
-  });
-}
-
-// CLASS-VARIABLE-002 (#768): 第4引数 cls（追加先クラス）を追加。未指定はピッカーの選択クラス
-//   ppDenseActiveCls() に fallback（さらに不成立なら従来既定 'A'）。#761（一括登録 UI）は自前の cls を渡す想定。
-function finalizeAddPastParticipants(picked,master,allEmptyYomi,cls){
-  var existingNames={};
-  var existingMids={};
-  // PRESET-REMOVE-001 (#551 派生)→CLASS-VARIABLE-002 (#768): 前回クラス(last_class)による人ごとの自動割当は
-  //   廃止のまま（#551 の決定不変）。追加先は「A 固定」から「呼び出し元指定 or ピッカー選択クラス」へ変更
-  //   （全員同一クラスに入る点は従来どおり）。
-  if(!(typeof cls==='string'&&isSafeClassId(cls)&&state&&state.players&&Array.isArray(state.players[cls]))){
-    cls=(typeof ppDenseActiveCls==='function')?ppDenseActiveCls():'A';
-    if(!(state&&state.players&&Array.isArray(state.players[cls])))cls='A';
-  }
-  // CLASS-VARIABLE-001 (CV-1 Codex P1): A/B 固定 concat をやめ allRegisteredPlayers() で全クラス横断に既登録を集約（C 在籍も重複スキップ対象）。A/B のみなら従来同一。
-  var allCurrent=allRegisteredPlayers();
-  for(var k=0;k<allCurrent.length;k++){
-    if(allCurrent[k].name)existingNames[allCurrent[k].name]=true;
-    if(allCurrent[k].member_id)existingMids[allCurrent[k].member_id]=true;
-  }
-  var added=0,skipped=0;
-  // A-5.1-SAVE-003b: バッチ追加分の id/cls/name を保持し、save() 後の verify に使う。
-  var addedTargets=[];
-  for(var p=0;p<picked.length;p++){
-    var m=picked[p];
-    if(existingMids[m.id]||existingNames[m.name]){skipped++;continue;}
-    var pid='p'+Date.now()+Math.floor(Math.random()*1000)+'_'+p;
-    // PAST-ADD-FEE-INHERIT-001: 旧実装は member:'member'/grade:'ippan' をハードコードし、中学生以下・女性・
-    //   支部員以外の会費区分を取りこぼしていた。単発 addPlayerFromMaster と同じ normalizeMasterFeeFields で
-    //   master の member/grade を引き継ぐ（一括 vs 単発の非対称を解消）。
-    var feeFields=normalizeMasterFeeFields(m);
-    // A-5.1 §11.8: 同一クラス内で max(entry_no)+1 を採番（欠番維持）
-    state.players[cls].push({id:pid,name:m.name,cls:cls,member:feeFields.member,grade:feeFields.grade,city:normalizeCity(m.city),member_id:m.id,entry_no:nextEntryNoForClass(cls,state)}); // MEMBER-ATTR-SNAPSHOT-001 (#607): city も master から写す（一括経路・単発と対称）
-    existingMids[m.id]=true;
-    existingNames[m.name]=true;
-    added++;
-    addedTargets.push({id:pid,cls:cls,name:m.name});
-  }
-  renderRegList();save();
-  renderPastParticipantsPanel('');
-  // ChatGPT M4 反映: 全員空欄追加だった場合は専用通知（既存の成功メッセージを置き換え）
-  if(allEmptyYomi&&added>0){
-    // L2-SWEEP-02 ③ (#760/#764 レビュー NIT-1): ゲスト大会中は yomi 補完ダイアログを出さない（#760）ため
-    //   この warn だけが出て「全員名簿に未登録」と読める。「未登録」＝ふりがなの話であり名簿への登録は
-    //   そもそも行われない旨の一文を添える（表示のみ・分岐/追加ロジック無改変）。
-    var _guestBulkNote=((typeof isGuestTournament==='function')&&isGuestTournament(state))?'（🎪 ゲスト大会のため名簿への登録は行われません）':'';
-    showMsg('ふりがな未登録のまま '+added+'名を追加しました。未登録者は「他」タブに表示されます。'+_guestBulkNote,'warn');
-  }else{
-    showMsg(added+'名を追加しました'+(skipped>0?'（同名・同 member_id 重複 '+skipped+'名はスキップ）':''),'ok');
-  }
-  // A-5.1-SAVE-003b: バッチ追加の保存確認。warn は件数集約して 1 回のみ（UI ノイズ回避）。
-  // rollback しない・運営は継続する。alert も使わない。
-  if(addedTargets.length>0){
-    var unverifiedCount=0;
-    for(var vi=0;vi<addedTargets.length;vi++){
-      var t=addedTargets[vi];
-      if(!verifyPlayerPersistedById(t.id,t.cls,t.name))unverifiedCount++;
-    }
-    if(unverifiedCount>0){
-      notifySaveWarning({
-        message:added+'名を追加しましたが、'+unverifiedCount+'名分の保存が確認できませんでした。ブラウザを閉じる前にバックアップしてください',
-        consoleTag:'SAVE-003b: finalizeAddPastParticipants の保存が確認できませんでした ('+unverifiedCount+'/'+addedTargets.length+' 件未確認)',
-        callsiteId:'SAVE-003b-finalizeAddPastParticipants',
-        kind:'save-verify',
-        aggregateKey:'save-verify:past',
-        severity:'warn'
-      });
-    }
-  }
-}
-
 function renderPastParticipantsPanel(filter){
   var section=document.getElementById('past-participants-section');
   if(!section)return;
@@ -4564,7 +4379,7 @@ function bindPastParticipantsToggle(){
 //   設計（Issue #761 作者決定 2026-07-13）:
 //   - マスタ（会員名簿）は読みも書きもしない＝サジェスト・自動紐付けの経路に一切乗せない
 //     （部外者成績の混入源を作らない）。通常/ゲスト大会どちらでも同一動作（#760 と直交）。
-//   - 検証→確定の2段構え（finalizeAddPastParticipants と同思想）。エラー行は登録から除外し
+//   - 検証→確定の2段構え（旧 finalizeAddPastParticipants（DEAD-CODE-798-S1 で撤去） と同思想）。エラー行は登録から除外し
 //     プレビューで理由を表示する。クラスは自動作成しない（タイプミスで謎クラスが生まれる事故防止）。
 //   - 生成 player の形状は受付手入力 addPlayer と完全同一
 //     （id/name/cls/member/grade/city:''/member_id なし/yomi=normalizeYomi/entry_no=nextEntryNoForClass）。
@@ -4661,7 +4476,7 @@ function validateBulkEntryRows(parsedRows,defaultClsId,memberValue,stateObj){
 
 // 一括追加の純関数（Issue #761 設計の中核）。validateBulkEntryRows の戻り値と stateObj だけを受け取り、
 // error のない行を stateObj.players[clsId] へ追加する。DOM・localStorage・マスタ（会員名簿）へは一切
-// 触れない（保存・再描画・通知は呼び出し元 confirmBulkEntry の責務＝finalizeAddPastParticipants と同じ分担）。
+// 触れない（保存・再描画・通知は呼び出し元 confirmBulkEntry の責務＝旧 finalizeAddPastParticipants（DEAD-CODE-798-S1 で撤去） と同じ分担）。
 // 生成 player は addPlayer の手入力（サジェスト非選択）と完全同一形状で member_id を持たない＝未連携。
 // 通常大会では「📋 参加者を名簿に反映」で従来どおり名簿へ新規追加される（受け入れ基準5）。
 function bulkAddPlayers(rows,stateObj){
@@ -4680,7 +4495,7 @@ function bulkAddPlayers(rows,stateObj){
       result.skippedByReason['unknown-class']=(result.skippedByReason['unknown-class']||0)+1;
       continue;
     }
-    // id は finalizeAddPastParticipants と同じ衝突回避（同一 ms 内の連番 suffix）
+    // id は 旧 finalizeAddPastParticipants（DEAD-CODE-798-S1 で撤去） と同じ衝突回避（同一 ms 内の連番 suffix）
     var pid='p'+Date.now()+Math.floor(Math.random()*1000)+'_'+i;
     var newPlayer={id:pid,name:row.name,cls:row.clsId,member:(row.member==='other')?'other':'member',grade:'ippan'};
     newPlayer.city='';
@@ -4850,7 +4665,7 @@ function closeBulkEntryFullscreen(){
 }
 
 // 確定＝検証をやり直してから一括追加（プレビュー表示後に受付状況が変わっても古い判定のまま登録しない）。
-// 保存・再描画・SAVE-003b 保存確認は finalizeAddPastParticipants と同じ分担。マスタには触れない。
+// 保存・再描画・SAVE-003b 保存確認は 旧 finalizeAddPastParticipants（DEAD-CODE-798-S1 で撤去） と同じ分担。マスタには触れない。
 function confirmBulkEntry(){
   if(state&&state.started){
     if(typeof notifyRegTapErr==='function')notifyRegTapErr('大会開始後はまとめて登録できません（追加は手入力で1人ずつ）');
@@ -4865,7 +4680,7 @@ function confirmBulkEntry(){
     return;
   }
   renderRegList();save();
-  // A-5.1-SAVE-003b: バッチ追加の保存確認（finalizeAddPastParticipants と同型・warn は件数集約して1回のみ）。
+  // A-5.1-SAVE-003b: バッチ追加の保存確認（旧 finalizeAddPastParticipants（DEAD-CODE-798-S1 で撤去） と同型・warn は件数集約して1回のみ）。
   // rollback しない・運営は継続する。alert も使わない。
   var unverified=0;
   for(var vi=0;vi<result.players.length;vi++){
