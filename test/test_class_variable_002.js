@@ -137,7 +137,8 @@ assert(RAW.indexOf('function finalizeAddPastParticipants(') < 0, 'PIN-3 旧 fina
 assert(RAW.indexOf("var allowedA=(isSafeClassId(expected)||expected===null);") >= 0, 'PIN-4 verifyMasterFieldPersisted の last_class 受理集合を一般化（S03/S22 の C verify）');
 assert(RAW.indexOf("var cls=isSafeClassId(e['class'])?e['class']:null;") >= 0, 'PIN-5 ☁復元収集の class coercion を一般化（W5）');
 assert(RAW.indexOf("if(isLatestAttendance273)member.last_class=isSafeClassId(p.cls)?p.cls:null;") >= 0, 'PIN-6 📋名簿更新（W3）が isSafeClassId 化');
-assert((RAW.match(/member\.last_class=isSafeClassId\(p\.cls\)\?p\.cls:null;/g) || []).length === 2, 'PIN-7 W3（同期）と W4（統合）の両経路が一般化');
+// DEAD-CODE-798-S2: W4（統合＝mergeTournamentParticipantsIntoMaster）は関数ごと撤去したので、残るのは W3（同期）の 1 箇所。
+assert((RAW.match(/member\.last_class=isSafeClassId\(p\.cls\)\?p\.cls:null;/g) || []).length === 1, 'PIN-7 W3（同期）が一般化（W4 統合は経路ごと撤去）');
 assert(RAW.indexOf("if(!isSafeClassId(cls)||!Array.isArray(state.players[cls]))return {success:false,error:'invalid_class'};") >= 0, 'PIN-8 addPlayerFromMaster の新ガード');
 assert(RAW.indexOf("if(!isSafeClassId(newCls)||!Array.isArray(state.players[newCls]))return {success:false,error:'invalid_class'};") >= 0, 'PIN-9 changePlayerClass の新ガード');
 assert(RAW.indexOf("var classes=listClassIdsForMasterSync(state);") >= 0, 'PIN-10 changePlayerClass の探索は全クラス走査');

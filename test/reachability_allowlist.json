@@ -49,6 +49,7 @@
     "hasResetUndoSnapshot の reason に根拠参照（#798）を足した 1 箇所だけの変更。",
     "",
     "DEAD-CODE-798-S1（2026-12-12）: #798 の掃除・第1便。19 関数（静的 16・実行時 3）と死んだ結線 1 本を削除し、該当エントリをこのリストから外した。機能欠落クラスタ 6（受付の一括ふりがな補完）は作者裁定「消す」。",
+    "DEAD-CODE-798-S2（2026-12-12）: #798 の掃除・第2便。13 関数（静的 7・実行時 6）と死んだ結線 1 本（#masterMigrateBtn）を削除し、該当エントリを外した。onClickAddOneTable と openLoadModal / loadData / #loadFile は、ペアリング系・復元系のテストと検査道具に絡むため作者判断待ちで据え置き。",
     "",
     "**このリストの関数を消す・直すのは Issue #798 側の別判断。この検査では触らない。**"
   ],
@@ -57,12 +58,25 @@
     "source": "ai-requests/2026-08-01_claude-code_cleanup-deadcode-001_RESULT.md",
     "recorded_at": "2026-08-01",
     "revised_at": "2026-12-12",
-    "revised_by": "DEAD-CODE-798-S1",
+    "revised_by": "DEAD-CODE-798-S2",
     "revision_note": "走査の穴を塞ぐたびに取り直した実測値。001b で (a) 文字列リテラル内の識別子 (b) 連結セレクタ、001c で (c) HTML マークアップ (d) 起動経路 (e) 死んだ領域の終端 を修正した。#798 に記録された 静的 26 / 合計 35 は過小。001d で単一の面レクサへ全面移行して取り直したが、実測値は 001c と同一。",
     "migration_oracle": "001d の面レクサ vs 001c の lexBlock: JS 面の文字分類 791,664 文字で不一致 0 ／「参照として数えるか」の判定は全 859,767 文字で不一致 0 ／解析結果（scriptBlocks・関数数・root・静的/実行時到達不能・死んだ結線・死んだ領域・全 580 関数の参照内訳）も全一致。面の完全性は未分類 0・総延長 = ファイル長 859,767。",
     "target_commit": "5bbf60c0ffab79190f485e0d15f188c993b64c80",
-    "static_unreachable": 13,
+    "static_unreachable": 6,
     "static_unreachable_revisions": [
+      {
+        "value": 6,
+        "names": [
+          "onClickAddOneTable",
+          "openLoadModal",
+          "__setAppModalTestResolver",
+          "__resolveAppModal",
+          "_resetSaveWarningAggregationState",
+          "__setAuthClientTestFactory"
+        ],
+        "reason": "DEAD-CODE-798-S2（#798 の掃除・第2便）で静的到達不能 7 関数を shogi_v4.html から削除した（旧 過去参加者パネル buildPastParticipantsPanelHtml / _ppCompareAllRow / _partitionPpMembersByRegistration、旧 一括開始 startTournament / collectStartCandidates / showStartValidationErrors / resolveNoCandidateMessage）。静的到達不能 13→6 件。同じ便で実行時到達不能の移行ウィザード 6 関数と #masterMigrateBtn の結線も削除（runtime 7→1・bindings 4→3）。残る静的 6 件はテスト専用フック 4・onClickAddOneTable・openLoadModal。",
+        "date": "2026-12-12"
+      },
       {
         "value": 13,
         "names": [
@@ -157,8 +171,8 @@
         "date": "2026-08-05"
       }
     ],
-    "runtime_unreachable": 7,
-    "dead_bindings": 4,
+    "runtime_unreachable": 1,
+    "dead_bindings": 3,
     "top_level_functions": 580,
     "top_level_functions_revisions": [
       {
@@ -212,21 +226,6 @@
   },
   "static": [
     {
-      "name": "buildPastParticipantsPanelHtml",
-      "category": "temporarily-preserved",
-      "reason": "温存マーカーあり: L3438「旧 buildPastParticipantsPanelHtml / renderPpRow 系は GOLDEN・回帰資産として無改変で温存（UI 未結線化）」／L4102 同旨。現行の描画は renderPastParticipantsPanel（PP-DENSE-MODE-001）。"
-    },
-    {
-      "name": "_ppCompareAllRow",
-      "category": "temporarily-preserved",
-      "reason": "温存マーカーあり: L3438 の旧 PP 系（GOLDEN・回帰資産）。buildPastParticipantsPanelHtml 専用の比較器で、test_golden_master_001.js が参照している。"
-    },
-    {
-      "name": "_partitionPpMembersByRegistration",
-      "category": "temporarily-preserved",
-      "reason": "温存マーカーあり: L3438 の旧 PP 系（GOLDEN・回帰資産）。buildPastParticipantsPanelHtml からのみ呼ばれる分割 helper。"
-    },
-    {
       "name": "onClickAddOneTable",
       "category": "temporarily-preserved",
       "reason": "温存マーカーあり: L10919-10920「①「1卓追加」の UI 導線は撤去 … ハンドラ onClickAddOneTable は #274 多重実行防止テスト等の回帰資産として温存（UI からは未バインド）」。test_progressive_pairing_p1/p2 ほか 5 本が参照している。"
@@ -235,26 +234,6 @@
       "name": "openLoadModal",
       "category": "temporarily-preserved",
       "reason": "温存マーカーあり: L437「loadFile input は温存（loadData の受け皿・import_routing 資産）。openLoadModal/loadData/loadFromPaste は温存。」test_restore_consolidation.js が参照している。"
-    },
-    {
-      "name": "startTournament",
-      "category": "temporarily-preserved",
-      "reason": "Issue #798 で判断保留（2026年9月大会後）。PHASE1-REACH-001b で新規検出（初版は L9199-9200 の 'SAVE-003-startTournament-' というログ文字列を呼出辺に数えて生きていると誤判定していた）。温存マーカーあり: L9225「START-UX-CONSOLIDATE-001 以降、本関数は UI から呼ばれない legacy / deprecated helper … 互換のため温存する」。#startBtn は goToTournamentFromReg へ置換済み。test_start_ux_consolidate_001.js / test_frp_impl_002.js が「bind されていないこと」を含めて参照している。"
-    },
-    {
-      "name": "collectStartCandidates",
-      "category": "temporarily-preserved",
-      "reason": "Issue #798 で判断保留（2026年9月大会後）。PHASE1-REACH-001b で新規検出。ROUND-CLASS-START-004 の一括 validate（pure）で、呼び出し元は legacy な startTournament のみ＝そのまま到達不能。test_start_001.js が単体で呼び出し、run_tests.sh B3 が呼出の存在を pin している。"
-    },
-    {
-      "name": "showStartValidationErrors",
-      "category": "temporarily-preserved",
-      "reason": "Issue #798 で判断保留（2026年9月大会後）。PHASE1-REACH-001b で新規検出。ROUND-CLASS-START-004 の bulk validation errors 集約表示 helper。呼び出し元は legacy な startTournament のみ。"
-    },
-    {
-      "name": "resolveNoCandidateMessage",
-      "category": "temporarily-preserved",
-      "reason": "Issue #798 で判断保留（2026年9月大会後）。PHASE1-REACH-001b で新規検出。ROUND-CLASS-START-004 の skip 内訳→文言 pure helper。呼び出し元は collectStartCandidates のみで、そこから先は legacy な startTournament へ繋がる。"
     },
     {
       "name": "__setAppModalTestResolver",
@@ -279,47 +258,12 @@
   ],
   "runtime": [
     {
-      "name": "openMigrationWizard",
-      "category": "temporarily-preserved",
-      "reason": "Issue #798 で判断保留。温存マーカーあり: L5673「MASTER-MIGRATE-RETIRE-001: ボタン非描画＝no-op（回帰資産として温存）」／L4524「UI 導線を撤去（openMigrationWizard・bind・テスト資産は温存＝onClickAddOneTable 前例）」。結線先 #masterMigrateBtn が描画されない。"
-    },
-    {
-      "name": "buildMigrationModalHtml",
-      "category": "temporarily-preserved",
-      "reason": "Issue #798 で判断保留。L4524 / L5673 の MASTER-MIGRATE-RETIRE-001 クラスタ。openMigrationWizard からのみ到達する builder。"
-    },
-    {
-      "name": "bindMigrationModalEvents",
-      "category": "temporarily-preserved",
-      "reason": "Issue #798 で判断保留。L4524 / L5673 の MASTER-MIGRATE-RETIRE-001 クラスタ。test_save_ux_nonquota_notify_002.js が単体で参照している。"
-    },
-    {
-      "name": "parseTournamentTextInput",
-      "category": "temporarily-preserved",
-      "reason": "Issue #798 で判断保留。L4524 の MASTER-MIGRATE-RETIRE-001 クラスタ。過去大会テキストの parser で bindMigrationModalEvents からのみ到達する。"
-    },
-    {
-      "name": "deriveTournamentMetaForMigration",
-      "category": "temporarily-preserved",
-      "reason": "Issue #798 で判断保留。L4524 の MASTER-MIGRATE-RETIRE-001 クラスタ。移行ウィザード専用のメタ導出。"
-    },
-    {
-      "name": "mergeTournamentParticipantsIntoMaster",
-      "category": "temporarily-preserved",
-      "reason": "Issue #798 で判断保留。L4524 の MASTER-MIGRATE-RETIRE-001 クラスタ。GOLDEN スナップショット（test/fixtures/golden_master/golden_snapshot_001.json）と test_golden_master_001.js ほか 3 本が参照している。"
-    },
-    {
       "name": "loadData",
       "category": "temporarily-preserved",
       "reason": "PHASE1-REACH-001c で新規検出（起動経路なし）。L14123 で #loadFile の change に結線されるが、その input は L438 で display:none・<label for> も無く、唯一の起動経路 L12996 の .click() は到達不能な openLoadModal の中にしかない。L437 に「loadFile input は温存（loadData の受け皿・import_routing 資産）。openLoadModal/loadData/loadFromPaste は温存。」と明記あり。"
     }
   ],
   "bindings": [
-    {
-      "selector": "#masterMigrateBtn",
-      "category": "temporarily-preserved",
-      "reason": "Issue #798 で判断保留。L5673 で addEventListener しているが、id は L5672 の getElementById 以外にファイル中どこにも出現しない＝ボタンが描画されない。L5673 に「MASTER-MIGRATE-RETIRE-001: ボタン非描画＝no-op（回帰資産として温存）」と明記あり。"
-    },
     {
       "selector": ".master-delete-btn",
       "category": "temporarily-preserved",

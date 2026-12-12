@@ -68,7 +68,6 @@ function loadEnv(){
        renderRegList:renderRegList,
        regClassReadinessId:regClassReadinessId,
        collectStartCandidateForClass:collectStartCandidateForClass,
-       collectStartCandidates:collectStartCandidates,
        startTournamentForClass:startTournamentForClass,
        save:save, load:load,
        STORAGE_KEY:STORAGE_KEY,
@@ -244,9 +243,10 @@ function fxState(){
   const cA = env.collectStartCandidateForClass('A', s.classes, s.players);
   assert(cA.ok===true && cA.candidateClassId==='A', 'S6 A 単独 collect は B(奇数) に引きずられず ok');
 
-  // S7 bulk collectStartCandidates は B の奇数 error を返す（一括は all-or-nothing）→ 既存挙動維持
-  const bulk = env.collectStartCandidates(s.classes, s.players);
-  assert(bulk.ok===false && bulk.errors.some(function(e){return e.kind==='odd';}), 'S7 一括 collect は B 奇数で error（既存 all-or-nothing 維持）');
+  // S7（一括 collectStartCandidates）: 旧 一括開始は DEAD-CODE-798-S2 で撤去（UI から到達不能だった）。
+  //   B 単独の collect が奇数 error を返すこと（クラス別の検証が効いていること）を代わりに見る。
+  const cB = env.collectStartCandidateForClass('B', s.classes, s.players);
+  assert(cB.ok===false && cB.error && cB.error.kind==='odd', 'S7 B 単独 collect は奇数で error（クラス別の検証）');
 
   // S8 startTournamentForClass('A') は A だけ開始し B は未開始のまま（class atomic 開始の回帰）
   const env2 = loadEnv();
