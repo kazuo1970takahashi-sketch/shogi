@@ -3021,142 +3021,6 @@ function applyMasterReset(master){
 }
 
 // ============================================================
-// Phase 2 §2.1: 22 名取り込みデータ検証(純粋関数)
-//   配列長 22 / A 18・B 4 / 全件 last_played === EXPECTED_DATE / name 非空 / city ≤ 20。
-//   1 件でも fail があれば全件ロールバック(applyPhase2Import 側で実行抑止)。
-//   戻り値: {ok, errors:[{index,field,message}], summary:{total,classA,classB}}
-// ============================================================
-var PHASE2_EXPECTED_DATE='2026-04-12';
-var PHASE2_EXPECTED_TOTAL=22;
-var PHASE2_EXPECTED_A=18;
-var PHASE2_EXPECTED_B=4;
-
-function validatePhase2ImportData(parsed){
-  var errors=[];
-  if(!Array.isArray(parsed)){
-    return {ok:false,errors:[{index:-1,field:'root',message:'配列形式の JSON ではありません'}],summary:null};
-  }
-  if(parsed.length!==PHASE2_EXPECTED_TOTAL){
-    errors.push({index:-1,field:'length',message:'配列長が '+PHASE2_EXPECTED_TOTAL+' 名ではありません(実際: '+parsed.length+' 名)'});
-  }
-  var classA=0,classB=0;
-  for(var i=0;i<parsed.length;i++){
-    var p=parsed[i];
-    if(!p||typeof p!=='object'||Array.isArray(p)){
-      errors.push({index:i,field:'object',message:'要素がオブジェクトではありません'});
-      continue;
-    }
-    if(typeof p.name!=='string'||!p.name.replace(/^\s+|\s+$/g,'')){
-      errors.push({index:i,field:'name',message:'name が空または非文字列です'});
-    }
-    if(p.last_played!==PHASE2_EXPECTED_DATE){
-      errors.push({index:i,field:'last_played',message:'last_played が '+PHASE2_EXPECTED_DATE+' ではありません(実際: '+JSON.stringify(p.last_played)+')'});
-    }
-    if(p.last_class!=='A'&&p.last_class!=='B'){
-      errors.push({index:i,field:'last_class',message:'last_class が "A" または "B" ではありません(実際: '+JSON.stringify(p.last_class)+')'});
-    }else if(p.last_class==='A')classA++;
-    else if(p.last_class==='B')classB++;
-    var cityRaw=(p.city==null)?'':String(p.city);
-    if(cityRaw.length>20){
-      errors.push({index:i,field:'city',message:'city が 20 文字を超えています(実際: '+cityRaw.length+' 文字)'});
-    }
-  }
-  if(classA!==PHASE2_EXPECTED_A||classB!==PHASE2_EXPECTED_B){
-    errors.push({index:-1,field:'class_breakdown',message:'A 級 '+PHASE2_EXPECTED_A+' / B 級 '+PHASE2_EXPECTED_B+' 件ではありません(実際: A '+classA+' / B '+classB+')'});
-  }
-  return {
-    ok:errors.length===0,
-    errors:errors,
-    summary:{total:parsed.length,classA:classA,classB:classB}
-  };
-}
-
-// ============================================================
-// Phase 2 §5.2: 配列形式の 22 名データを members 配列に変換(純粋関数)
-//   各要素に id 自動生成 / last_played → last_attended / first_attended = last_played を割当。
-//   city は Phase 1 normalizeCity 経由で正規化。yomi/member/grade は空文字許容。
-//   呼び出し側で空マスタ前提を保証(applyPhase2Import 側で空マスタ検証 + ロールバック)。
-//   戻り値: {success, error?, members?}
-// ============================================================
-function convertPhase2ParticipantsToMembers(parsed,master){
-  if(!Array.isArray(parsed))return {success:false,error:'invalid_parsed'};
-  if(!master||!Array.isArray(master.members))return {success:false,error:'invalid_master'};
-  var working={schema_version:master.schema_version,updated_at:master.updated_at,members:master.members.slice()};
-  var members=[];
-  try{
-    for(var i=0;i<parsed.length;i++){
-      var p=parsed[i];
-      var newId=generateMemberId(working);
-      var memberStatus=(p.member==='other')?'other':'member';
-      var gradeStatus=(p.grade==='chu'||p.grade==='josei')?p.grade:'ippan';
-      var nameNorm=normalizePersonName(typeof p.name==='string'?p.name:'');
-      var yomiNorm=normalizeYomi(typeof p.yomi==='string'?p.yomi:'');
-      var cityNorm=normalizeCity(p.city);
-      var date=isValidYmd(p.last_played)?p.last_played:todayYmd();
-      var lastClass=(p.last_class==='A'||p.last_class==='B')?p.last_class:null;
-      var newMember={
-        id:newId,
-        name:nameNorm,
-        yomi:yomiNorm,
-        last_class:lastClass,
-        last_attended:date,
-        first_attended:date,
-        attendance_count:0,
-        tournament_ids:[],
-        deleted:false,
-        deleted_at:null,
-        note:'',
-        member:memberStatus,
-        grade:gradeStatus,
-        city:cityNorm
-      };
-      members.push(newMember);
-      working.members.push(newMember);
-    }
-  }catch(e){
-    return {success:false,error:'convert_failed',message:(e&&e.message)?String(e.message):''};
-  }
-  return {success:true,members:members};
-}
-
-// ============================================================
-// Phase 2 §5.2: 22 名取り込み(純粋関数、空マスタ専用)
-//   既存マスタが 1 件以上(deleted=false)あれば拒否、tombstone のみは許容。
-//   §2.1 検証 + 変換 + 全件 or 0 件のロールバックを保証する。
-//   戻り値: {success, error?, errors?, summary?, newMaster?}
-// ============================================================
-function applyPhase2Import(parsed,master){
-  if(!master||!Array.isArray(master.members))return {success:false,error:'invalid_master'};
-  // 空マスタ専用ガード(deleted=false の生存件数で判定。tombstone のみのマスタは許容)
-  var liveCount=0;
-  for(var li=0;li<master.members.length;li++){if(!master.members[li].deleted)liveCount++;}
-  if(liveCount>0){
-    return {success:false,error:'master_not_empty',liveCount:liveCount};
-  }
-  // §2.1 検証
-  var validation=validatePhase2ImportData(parsed);
-  if(!validation.ok){
-    return {success:false,error:'validation_failed',errors:validation.errors,summary:validation.summary};
-  }
-  // 変換(全件成功 or 0 件適用)
-  var conv=convertPhase2ParticipantsToMembers(parsed,master);
-  if(!conv.success){
-    return {success:false,error:conv.error||'convert_failed'};
-  }
-  // tombstone は維持して新規 members を追加(空マスタが「生存 0 + tombstone 0」の通常ケースなら結果は新規 22 件のみ)
-  var newMembers=master.members.slice().concat(conv.members);
-  return {
-    success:true,
-    summary:validation.summary,
-    newMaster:{
-      schema_version:master.schema_version,
-      updated_at:new Date().toISOString(),
-      members:newMembers
-    }
-  };
-}
-
-// ============================================================
 // MASTER DELETE (A-3 §1-2 / F7-b): tombstone（deleted:true + deleted_at）
 //   物理削除はしない。復元 UI は A-4 以降。
 //   戻り値: {success, error?}
@@ -5125,7 +4989,7 @@ function buildMasterTabHtml(master){
   //   行の編集/削除ボタンを全廃＝セルをタップで直接編集（氏名・ふりがな＝その場入力／支部員・会費＝タップで切替）、
   //   削除・復元は行選択（checkbox）→選択ツールバー。ふりがなは氏名の上（ルビ位置・ピッカーと同型）で復活。
   //   既定ソートはふりがな順（#master-sort で最終参加順に切替）。旧 F7 編集モーダル/.master-edit-btn 系は
-  //   回帰資産として温存（UI 未結線化）。
+  //   DEAD-CODE-798-S1 で撤去した（UI から到達できないまま残っていた）。
   // MASTER-SHEET-002 (作者FB ?v=60 実機): PC の広幅で氏名列が間延びしないよう、一覧全体を max-width カードに収める。
   html+='<div style="max-width:760px">';
   html+='<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">';
@@ -5220,65 +5084,6 @@ function buildMasterTabHtml(master){
     +'削除した参加者は一覧・サジェスト・過去参加者から非表示になりますが、参加履歴データは端末内に残ります（誤削除時はバックアップからの上書きインポートで復元できる予定）。'
     +'</div>';
   html+='</div>';
-  return html;
-}
-
-function buildMasterEditModalHtml(member){
-  // A-4 §3.3.1: 支部員区分・会費区分 + 履歴情報（読み取り専用）
-  var memberCur=(member&&member.member==='other')?'other':'member';
-  // FEE-JOSEI-001 (#325): 会費区分は 'ippan'/'chu'/'josei' の3値。未知値は 'ippan' 既定。
-  var gradeCur=(member&&(member.grade==='chu'||member.grade==='josei'))?member.grade:'ippan';
-  // A-4.3 §2.5: 前回クラス（A / B / null=未設定）
-  var lastClassCur=(member&&(member.last_class==='A'||member.last_class==='B'))?member.last_class:'';
-  var firstAt=(member&&member.first_attended)?member.first_attended:'未記録';
-  var lastAt=(member&&member.last_attended)?member.last_attended:'未記録';
-  var count=(member&&typeof member.attendance_count==='number')?member.attendance_count:0;
-
-  var html='<div style="background:#fff;border-radius:12px;padding:24px;max-width:480px;width:100%;max-height:85vh;overflow-y:auto">';
-  html+='<h3 style="margin-bottom:12px;font-size:16px;font-weight:500;color:#1F3864">マスタ編集</h3>';
-  // Phase 3 §2.2: 説明文「氏名・ふりがな・区分が編集できます。参加履歴は変更されません。」を撤去
-  // (後続フェーズで前回クラス・city が追加されたため不整合、各 label と placeholder で意図は伝わる)
-  html+='<label style="display:block;font-size:15px;color:#444;margin-bottom:4px">氏名</label>';
-  html+='<input type="text" id="me-name" value="'+escapeHtml(member.name||'')+'" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" style="width:100%;font-size:16px;padding:8px 10px;border:1px solid #ccc;border-radius:6px;box-sizing:border-box;margin-bottom:12px">';
-  html+='<label style="display:block;font-size:15px;color:#444;margin-bottom:4px">ふりがな</label>';
-  html+='<input type="text" inputmode="kana" id="me-yomi" value="'+escapeHtml(member.yomi||'')+'" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="やまだたろう" style="width:100%;font-size:16px;padding:8px 10px;border:1px solid #ccc;border-radius:6px;box-sizing:border-box;margin-bottom:12px">';
-
-  // Phase 1 §3: 市町村(任意、maxlength=20、自由入力)。ふりがな直後配置で「個人属性 → 区分 → 履歴」の流れを維持
-  html+='<label style="display:block;font-size:15px;color:#444;margin-bottom:4px">市町村</label>';
-  html+='<input type="text" id="me-city" value="'+escapeHtml(member.city||'')+'" placeholder="例:沼津市" maxlength="20" style="width:100%;font-size:16px;padding:8px 10px;border:1px solid #ccc;border-radius:6px;box-sizing:border-box;margin-bottom:12px">';
-
-  html+='<fieldset style="margin-bottom:12px;padding:8px 12px;border:1px solid #ddd;border-radius:6px"><legend style="font-size:15px;color:#444;padding:0 6px">支部員区分</legend>';
-  html+='<label style="display:inline-block;font-size:15px;margin-right:16px"><input type="radio" name="me-member" value="member"'+(memberCur==='member'?' checked':'')+' style="margin-right:6px">支部員</label>';
-  html+='<label style="display:inline-block;font-size:15px"><input type="radio" name="me-member" value="other"'+(memberCur==='other'?' checked':'')+' style="margin-right:6px">他</label>';
-  html+='</fieldset>';
-
-  html+='<fieldset style="margin-bottom:12px;padding:8px 12px;border:1px solid #ddd;border-radius:6px"><legend style="font-size:15px;color:#444;padding:0 6px">会費区分</legend>';
-  html+='<label style="display:inline-block;font-size:15px;margin-right:16px"><input type="radio" name="me-grade" value="ippan"'+(gradeCur==='ippan'?' checked':'')+' style="margin-right:6px">一般</label>';
-  html+='<label style="display:inline-block;font-size:15px;margin-right:16px"><input type="radio" name="me-grade" value="chu"'+(gradeCur==='chu'?' checked':'')+' style="margin-right:6px">中学</label>';
-  html+='<label style="display:inline-block;font-size:15px"><input type="radio" name="me-grade" value="josei"'+(gradeCur==='josei'?' checked':'')+' style="margin-right:6px">女性</label>';
-  html+='</fieldset>';
-
-  // A-4.5 §2.6: 前回クラス（A / B 2 択。null は未 checked で表現）
-  html+='<fieldset style="margin-bottom:12px;padding:8px 12px;border:1px solid #ddd;border-radius:6px"><legend style="font-size:15px;color:#444;padding:0 6px">前回クラス</legend>';
-  html+='<label style="display:inline-block;font-size:15px;margin-right:16px"><input type="radio" name="me-last-class" value="A"'+(lastClassCur==='A'?' checked':'')+' style="margin-right:6px">A</label>';
-  html+='<label style="display:inline-block;font-size:15px"><input type="radio" name="me-last-class" value="B"'+(lastClassCur==='B'?' checked':'')+' style="margin-right:6px">B</label>';
-  html+='</fieldset>';
-
-  // Phase 3 §2.1: 履歴情報をアコーディオン式(初期閉じ)に変更。F7 縦長を抑え保存/キャンセルを 375px viewport 内に収める
-  // TAP-TARGET-DENSE-001 (#737 / スライス⑤a): 44px タップ標的（見た目の文字サイズ 12px は不変）。
-  html+='<div style="margin-bottom:8px"><button type="button" id="me-history-toggle" class="btn-sm" style="background:#fff;color:#444;font-size:15px;padding:4px 12px;border:1px solid #ccc;border-radius:6px;cursor:pointer;min-height:44px">▼ 履歴情報を開く</button></div>';
-  html+='<div id="me-history" style="display:none;margin-bottom:12px;padding:8px 12px;background:#f7f7f7;border-radius:6px;font-size:15px;color:#444;line-height:1.6">';
-  html+='<div style="font-size:15px;color:#888;margin-bottom:4px">履歴情報（読み取り専用）</div>';
-  html+='<div>初回参加：'+escapeHtml(firstAt)+'</div>';
-  html+='<div>最終参加：'+escapeHtml(lastAt)+'</div>';
-  html+='<div>参加回数：'+(count|0)+'回</div>';
-  html+='</div>';
-
-  html+='<div id="me-status" style="font-size:15px;color:#a00;min-height:1.4em;line-height:1.4;margin-bottom:12px"></div>';
-  html+='<div style="display:flex;gap:8px;justify-content:flex-end">';
-  html+='<button type="button" id="me-cancel" class="btn-sm" style="background:#fff">キャンセル</button>';
-  html+='<button type="button" class="btn-primary" id="me-save" data-mid="'+escapeHtml(member.id||'')+'">保存</button>';
-  html+='</div></div>';
   return html;
 }
 
@@ -5557,157 +5362,6 @@ function bindCloudFullMatchModalEvents(){
 }
 
 
-// ============================================================
-// Phase 2 §5.2: 22 名取り込み専用モーダル(空マスタ専用、配列形式 JSON 受領)
-// ============================================================
-function buildPhase2ImportModalHtml(master){
-  var liveCount=0;
-  if(master&&Array.isArray(master.members)){
-    for(var i=0;i<master.members.length;i++){if(!master.members[i].deleted)liveCount++;}
-  }
-  var html='<div style="background:#fff;border-radius:12px;padding:24px;max-width:560px;width:100%;max-height:85vh;overflow-y:auto">';
-  html+='<h3 style="margin-bottom:8px;font-size:16px;font-weight:500;color:#1F3864">📥 22 名取込(5/10 大会用)</h3>';
-  html+='<p style="font-size:15px;color:#444;line-height:1.6;margin-bottom:8px">2026-04-12 開催分の参加者 22 名(A 級 18 / B 級 4)を取り込みます。<strong>空マスタ専用</strong>です(既存マスタが 1 件以上ある場合は実行不可)。</p>';
-  if(liveCount>0){
-    html+='<div style="margin-bottom:12px;padding:8px 12px;background:#fff8c4;border:1px solid #f0e082;border-radius:6px;font-size:15px;color:#7a5d00">';
-    html+='⚠️ 既存マスタに <strong>'+liveCount+' 名</strong> いるため実行できません。先に「📤 マスタをエクスポート」でバックアップ後、「📛 マスタをリセット」を実施してください。';
-    html+='</div>';
-  }
-  html+='<div style="margin-bottom:12px"><label style="display:block;font-size:15px;color:#444;margin-bottom:4px">JSON ファイル選択</label>';
-  html+='<input type="file" id="p2-file" accept="application/json,.json" style="font-size:16px"></div>';/* FONT-FLOOR-001 2巡目 (Codex P2-①): 同上・§10.1 は type=file を除外していない */
-  html+='<div id="p2-preview" style="display:none;margin-bottom:12px;padding:8px 12px;background:#f7f7f7;border-radius:6px;font-size:15px;color:#444;line-height:1.6"></div>';
-  html+='<div id="p2-status" style="font-size:15px;color:#a00;min-height:1.4em;line-height:1.4;margin-bottom:12px"></div>';
-  html+='<div style="display:flex;gap:8px;justify-content:flex-end">';
-  html+='<button type="button" id="p2-cancel" class="btn-sm" style="background:#fff">キャンセル</button>';
-  html+='<button type="button" class="btn-primary" id="p2-run" disabled style="opacity:0.5;cursor:not-allowed">実行</button>';
-  html+='</div></div>';
-  return html;
-}
-
-function openPhase2ImportModal(){
-  var existing=document.getElementById('phase2-import-modal');
-  if(existing)existing.remove();
-  var master=loadBranchMaster();
-  var modal=document.createElement('div');
-  modal.id='phase2-import-modal';
-  modal.style.cssText='position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
-  modal.innerHTML=buildPhase2ImportModalHtml(master);
-  document.body.appendChild(modal);
-  bindPhase2ImportModalEvents();
-}
-
-function bindPhase2ImportModalEvents(){
-  var cancelBtn=document.getElementById('p2-cancel');
-  if(cancelBtn)cancelBtn.addEventListener('click',function(){
-    var m=document.getElementById('phase2-import-modal');if(m)m.remove();
-  });
-  var fileInput=document.getElementById('p2-file');
-  var runBtn=document.getElementById('p2-run');
-  var statusEl=document.getElementById('p2-status');
-  var previewEl=document.getElementById('p2-preview');
-  // 検証通過した parsed をクロージャで保持
-  var validatedParsed=null;
-  function setStatus(msg,color){
-    if(statusEl){statusEl.textContent=msg||'';statusEl.style.color=color||'#a00';}
-  }
-  function enableRun(){
-    if(!runBtn)return;
-    runBtn.disabled=false;
-    runBtn.style.cssText='';
-    runBtn.classList.add('btn-primary');
-  }
-  function disableRun(){
-    if(!runBtn)return;
-    runBtn.disabled=true;
-    runBtn.style.cssText='opacity:0.5;cursor:not-allowed';
-  }
-  if(fileInput)fileInput.addEventListener('change',function(){
-    validatedParsed=null;
-    disableRun();
-    if(previewEl){previewEl.style.display='none';previewEl.innerHTML='';}
-    setStatus('','#a00');
-    var file=fileInput.files&&fileInput.files[0];
-    if(!file)return;
-    var reader=new FileReader();
-    reader.onload=function(e){
-      var text=(e&&e.target&&typeof e.target.result==='string')?e.target.result:'';
-      var parsed=safeParseImportText(text);
-      if(parsed===null){setStatus('JSON の解析に失敗しました(フォーマットが不正です)');return;}
-      // 空マスタ事前チェック(モーダル開いた後にマスタが追加された場合の保険)
-      var master=loadBranchMaster();
-      var liveCount=0;
-      for(var i=0;i<master.members.length;i++){if(!master.members[i].deleted)liveCount++;}
-      if(liveCount>0){
-        setStatus('既存マスタに '+liveCount+' 名いるため実行できません。先にリセットしてください');
-        return;
-      }
-      var validation=validatePhase2ImportData(parsed);
-      if(!validation.ok){
-        var msg='検証エラー('+validation.errors.length+' 件):\n';
-        for(var ei=0;ei<Math.min(validation.errors.length,5);ei++){
-          var er=validation.errors[ei];
-          msg+='・['+(er.index>=0?'#'+(er.index+1):'全体')+' '+er.field+'] '+er.message+'\n';
-        }
-        if(validation.errors.length>5)msg+='...他 '+(validation.errors.length-5)+' 件';
-        setStatus(msg);
-        return;
-      }
-      // プレビュー(件数 + A/B 集計 + サンプル 3 件: A 1 / B 1 / city 長め 1)
-      var sampleA=null,sampleB=null,sampleCityLong=null,longest=-1;
-      for(var pi=0;pi<parsed.length;pi++){
-        var p=parsed[pi];
-        if(p.last_class==='A'&&!sampleA)sampleA=p;
-        if(p.last_class==='B'&&!sampleB)sampleB=p;
-        var cityLen=(typeof p.city==='string')?p.city.length:0;
-        if(cityLen>longest){longest=cityLen;sampleCityLong=p;}
-      }
-      var prevHtml='<div style="font-weight:600;color:#1F3864;margin-bottom:4px">検証 OK ✅</div>';
-      prevHtml+='<div>取り込み件数: <strong>'+validation.summary.total+'</strong> 名(A 級 <strong>'+validation.summary.classA+'</strong> / B 級 <strong>'+validation.summary.classB+'</strong>)</div>';
-      prevHtml+='<div style="margin-top:6px;font-size:15px;color:#666">サンプル 3 件:</div>';
-      function fmtSample(s,label){
-        if(!s)return '';
-        return '<div style="margin-left:8px;font-size:15px;color:#444">・'+label+': '+escapeHtml(s.name)+'('+s.last_class+'、city='+escapeHtml(s.city||'')+')</div>';
-      }
-      prevHtml+=fmtSample(sampleA,'A 級');
-      prevHtml+=fmtSample(sampleB,'B 級');
-      prevHtml+=fmtSample(sampleCityLong,'city 長め('+(sampleCityLong?sampleCityLong.city.length:0)+'文字)');
-      if(previewEl){previewEl.style.display='block';previewEl.innerHTML=prevHtml;}
-      validatedParsed=parsed;
-      enableRun();
-    };
-    reader.onerror=function(){setStatus('ファイルの読み込みに失敗しました');};
-    reader.readAsText(file);
-  });
-  if(runBtn)runBtn.addEventListener('click',function(){
-    if(runBtn.disabled||!validatedParsed)return;
-    var master=loadBranchMaster();
-    var result=applyPhase2Import(validatedParsed,master);
-    if(!result.success){
-      if(result.error==='master_not_empty'){
-        setStatus('既存マスタに '+result.liveCount+' 名いるため実行できません。先にリセットしてください');
-      }else if(result.error==='validation_failed'){
-        setStatus('検証エラー(' +(result.errors?result.errors.length:0)+ ' 件)が発生しました。ファイルを確認してください');
-      }else{
-        setStatus('取り込みに失敗しました(error: '+result.error+')');
-      }
-      return;
-    }
-    // SAVE-UX-NONQUOTA-NOTIFY-001 (Codex P2): 保存失敗時は成功バナーを出さない（saveBranchMaster が警告済）。
-    var saved=saveBranchMaster(result.newMaster);
-    var modalEl=document.getElementById('phase2-import-modal');if(modalEl)modalEl.remove();
-    if(saved&&typeof showMsg==='function')showMsg(result.summary.total+'名(A '+result.summary.classA+' / B '+result.summary.classB+')を取り込みました。「過去参加者から選ぶ」を展開してご確認ください','ok');
-    renderMasterTab();
-    if(typeof renderPastParticipantsPanel==='function'){
-      var ppSearch=document.getElementById('pp-search');
-      renderPastParticipantsPanel(ppSearch?ppSearch.value:'');
-    }
-    // Phase 2 修正 #1: import 完了後に参加者登録タブへ自動切替して過去参加者パネルへ誘導 + section visible を明示再保証(Safari race 対策の safety net)
-    if(typeof showTab==='function')showTab('reg');
-    var ppSec=document.getElementById('past-participants-section');
-    if(ppSec&&result.summary.total>0)ppSec.style.display='block';
-  });
-}
-
 function runMasterImport(){
   var statusEl=document.getElementById('mi-status');
   var setStatus=function(msg,color){
@@ -5814,162 +5468,6 @@ function processMasterImportText(text,mode,setStatus){
     if(typeof renderPastParticipantsPanel==='function')renderPastParticipantsPanel();
     return;
   }
-}
-
-function openMasterEditModal(memberId){
-  var master=loadBranchMaster();
-  var target=null;
-  if(master&&Array.isArray(master.members)){
-    for(var i=0;i<master.members.length;i++){
-      if(master.members[i].id===memberId){target=master.members[i];break;}
-    }
-  }
-  if(!target||target.deleted===true){
-    if(typeof showMsg==='function')showMsg('対象の member が見つかりません','err');
-    return;
-  }
-  var existing=document.getElementById('master-edit-modal');
-  if(existing)existing.remove();
-  var modal=document.createElement('div');
-  modal.id='master-edit-modal';
-  modal.style.cssText='position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
-  modal.innerHTML=buildMasterEditModalHtml(target);
-  document.body.appendChild(modal);
-  bindMasterEditModalEvents();
-}
-
-function bindMasterEditModalEvents(){
-  var cancelBtn=document.getElementById('me-cancel');
-  if(cancelBtn)cancelBtn.addEventListener('click',function(){
-    var m=document.getElementById('master-edit-modal');if(m)m.remove();
-  });
-  // Phase 3 §2.1: 履歴情報トグル(▼ 開く / ▲ 閉じる)。既存「過去参加者から選ぶ」と同パターン
-  var historyToggle=document.getElementById('me-history-toggle');
-  var historyDiv=document.getElementById('me-history');
-  if(historyToggle&&historyDiv){
-    historyToggle.addEventListener('click',function(){
-      var open=historyDiv.style.display!=='none';
-      if(open){historyDiv.style.display='none';historyToggle.textContent='▼ 履歴情報を開く';}
-      else{historyDiv.style.display='block';historyToggle.textContent='▲ 履歴情報を閉じる';}
-    });
-  }
-  var saveBtn=document.getElementById('me-save');
-  if(saveBtn)saveBtn.addEventListener('click',function(){
-    // iPhone Safari blur 競合回避
-    var nameInput=document.getElementById('me-name');
-    var yomiInput=document.getElementById('me-yomi');
-    var cityInput=document.getElementById('me-city');
-    if(nameInput)nameInput.blur();
-    if(yomiInput)yomiInput.blur();
-    if(cityInput)cityInput.blur();
-    var memberId=this.getAttribute('data-mid');
-    var newName=nameInput?nameInput.value:'';
-    var newYomi=yomiInput?yomiInput.value:'';
-    // Phase 1 §3: city は cityInput が存在しない場合に既存値を変更しないため undefined を保つ
-    var newCity=cityInput?cityInput.value:undefined;
-    var statusEl=document.getElementById('me-status');
-    if(!newName||!newName.trim()){
-      if(statusEl)statusEl.textContent='氏名を入力してください';
-      return;
-    }
-    // A-4 §3.3.2: ラジオから member/grade を読み取り options で渡す
-    // A-4.3 §2.5: last_class も同様に options で渡す
-    // Phase 1 §2.1: city も options で渡す(値は applyMasterMemberEdit 側で normalizeCity 適用)
-    var memberRadios=document.getElementsByName('me-member');
-    var gradeRadios=document.getElementsByName('me-grade');
-    var lastClassRadios=document.getElementsByName('me-last-class');
-    var memberPick=null,gradePick=null,lastClassPick=null,lastClassPicked=false;
-    for(var ri=0;ri<memberRadios.length;ri++){if(memberRadios[ri].checked){memberPick=memberRadios[ri].value;break;}}
-    for(var rj=0;rj<gradeRadios.length;rj++){if(gradeRadios[rj].checked){gradePick=gradeRadios[rj].value;break;}}
-    for(var rk=0;rk<lastClassRadios.length;rk++){if(lastClassRadios[rk].checked){lastClassPick=lastClassRadios[rk].value;lastClassPicked=true;break;}}
-    var options={};
-    if(memberPick==='member'||memberPick==='other')options.member=memberPick;
-    if(gradePick==='ippan'||gradePick==='chu'||gradePick==='josei')options.grade=gradePick;
-    // A-4.5 §2.6: 「未設定」radio 廃止。A/B どちらも未 check なら last_class を変更しない(undefined)
-    if(lastClassPicked&&(lastClassPick==='A'||lastClassPick==='B'))options.last_class=lastClassPick;
-    // Phase 1: cityInput が存在する場合のみ options.city を渡す。空文字も明示更新として扱う(=任意項目をクリア可能)
-    if(cityInput)options.city=newCity;
-
-    var master=loadBranchMaster();
-    var result=applyMasterMemberEdit(memberId,newName,newYomi,master,options);
-    if(!result.success){
-      if(statusEl){
-        if(result.error==='empty_name')statusEl.textContent='氏名を入力してください';
-        else if(result.error==='not_found')statusEl.textContent='対象の member が見つかりません';
-        else if(result.error==='deleted')statusEl.textContent='削除済み member は編集できません';
-        else if(result.error==='invalid_member_value')statusEl.textContent='支部員区分の値が不正です';
-        else if(result.error==='invalid_grade_value')statusEl.textContent='会費区分の値が不正です';
-        else statusEl.textContent='保存に失敗しました';
-      }
-      return;
-    }
-    // MASTER-V2-LASTCLASS S22: expected はフォーム生値ではなく applyMasterMemberEdit 適用後の
-    // in-memory master.members[i] の正規化済み値から取得する。city は normalizeCity（trim /
-    // 最大 20 文字）で正規化されているため、フォーム生値を expected にすると false negative になる。
-    var verifyTarget_s22=null;
-    for(var vi_s22=0;vi_s22<master.members.length;vi_s22++){
-      if(master.members[vi_s22]&&master.members[vi_s22].id===memberId){verifyTarget_s22=master.members[vi_s22];break;}
-    }
-    saveBranchMaster(master);
-    // saveBranchMaster は例外を握り潰すため、4 fields を localStorage 再読込で検証する。
-    // 1 field 不一致ごとに console.warn を 1 行（field 別、後追いデバッグ用）。
-    // SAVE-UX-MIN-NOTIFY-002: user-facing showMsg は 1 件集約のため、verify 結果を s22MasterVerifyOk
-    // 変数に集約する。rollback / alert / retry なし。
-    // SAVE-UX-WARN-HELPER: 失敗 field を s22FailedFields に集めて helper の fields 引数に渡す
-    // （debug 用、user-facing 文言には含めない）。
-    var s22MasterVerifyOk=true;
-    var s22FailedFields=[];
-    if(verifyTarget_s22){
-      var checks_s22=[
-        ['last_class',verifyTarget_s22.last_class],
-        ['member',verifyTarget_s22.member],
-        ['grade',verifyTarget_s22.grade],
-        ['city',verifyTarget_s22.city]
-      ];
-      for(var ci_s22=0;ci_s22<checks_s22.length;ci_s22++){
-        var fname_s22=checks_s22[ci_s22][0],fexp_s22=checks_s22[ci_s22][1];
-        if(!verifyMasterFieldPersisted(memberId,fname_s22,fexp_s22)){
-          if(typeof console!=='undefined'&&console.warn){
-            console.warn('[MASTER-V2-LASTCLASS] S22 verify failed',{memberId:memberId,field:fname_s22,expected:fexp_s22});
-          }
-          s22MasterVerifyOk=false;
-          s22FailedFields.push(fname_s22);
-        }
-      }
-    }
-    var modalEl=document.getElementById('master-edit-modal');if(modalEl)modalEl.remove();
-    // SAVE-UX-DESIGN Level 1 / SAVE-UX-MIN-NOTIFY-002: master verify 失敗時は user-facing
-    // 表示を warn に集約する。success showMsg('マスタを更新しました', ...) で上書きしない
-    // （PR #63 と同パターン）。詳細は docs/specs/20260513_shogi_save_ux_design.md
-    if(typeof showMsg==='function'){
-      if(s22MasterVerifyOk){
-        var msg='マスタを更新しました';
-        if(result.duplicateCount>0){
-          msg+='（同名 '+result.duplicateCount+'件あり：自動統合しません）';
-        }
-        showMsg(msg,result.duplicateCount>0?'warn':'ok');
-      } else {
-        // user-facing は 1 件集約。field 別の詳細は console.warn 側に残す。
-        // duplicate 警告は verify failure を優先するため出さない。
-        // SAVE-UX-WARN-HELPER: user-facing warn は helper 経由。success showMsg 抑止は上の if-else で行う（不変）。
-        notifySaveWarning({
-          message:'会員マスタ情報の保存が確認できませんでした',
-          consoleTag:'[MASTER-V2-LASTCLASS]',
-          callsiteId:'S22',
-          fields:s22FailedFields,
-          kind:'master-verify',
-          aggregateKey:'master-verify:lastclass',
-          severity:'warn'
-        });
-      }
-    }
-    renderMasterTab();
-    // A-4.5 §2.7 (bug fix #7): F7 保存後に過去参加者パネルを再描画(リロード不要で「前回:Xクラス」表示が即更新)
-    if(typeof renderPastParticipantsPanel==='function'){
-      var ppSearch=document.getElementById('pp-search');
-      renderPastParticipantsPanel(ppSearch?ppSearch.value:'');
-    }
-  });
 }
 
 // ============================================================
@@ -6161,30 +5659,6 @@ function _msInputState(id){
   //   打って戻した場合も印は残る＝ローカルが既に正しくクラウドだけ古いときに訂正を送れる（#901 と同型）。
   var tch=(el.getAttribute&&el.getAttribute('data-touched')==='1');
   return {el:el, init:(init==null?'':init), val:(typeof el.value==='string')?el.value:'', touched:!!tch};
-}
-// MASTER-EDIT-FORM-001: 以下2関数はセル結線を外し未使用（編集はフォームに集約）。互換のため残置。
-function masterSheetCycleMember(mid){
-  var master=loadBranchMaster();
-  var m=_masterSheetFindMember(mid,master);
-  if(!m||m.deleted===true)return;
-  var next=(m.member==='other')?'member':'other';
-  var r=applyMasterMemberEdit(mid,m.name||'',m.yomi||'',master,{member:next});
-  if(!r||!r.success)return;
-  saveBranchMaster(master);
-  renderMasterTab();
-  if(typeof renderPastParticipantsPanel==='function')renderPastParticipantsPanel();
-}
-function masterSheetCycleGrade(mid){
-  var master=loadBranchMaster();
-  var m=_masterSheetFindMember(mid,master);
-  if(!m||m.deleted===true)return;
-  var cur=(m.grade==='chu'||m.grade==='josei')?m.grade:'ippan';
-  var next=(cur==='ippan')?'chu':(cur==='chu')?'josei':'ippan';
-  var r=applyMasterMemberEdit(mid,m.name||'',m.yomi||'',master,{grade:next});
-  if(!r||!r.success)return;
-  saveBranchMaster(master);
-  renderMasterTab();
-  if(typeof renderPastParticipantsPanel==='function')renderPastParticipantsPanel();
 }
 // 氏名セルのインライン編集: タップ→セル内を ふりがな/氏名 の2入力に差し替え。Enter=確定・Esc=取消・
 //   セル外へ focus が出たら確定（スプレッドシートの流儀）。確定は applyMasterMemberEdit（正規化・ガード込み）。
@@ -6420,7 +5894,7 @@ function bindMasterTabEvents(){
   });
   var importBtn=document.getElementById('masterImportBtn');
   if(importBtn)importBtn.addEventListener('click',openMasterImportModal);
-  // Phase 2: マスタリセットモーダルを開く（22名取込ボタンは撤去・関数は未使用化）
+  // Phase 2: マスタリセットモーダルを開く（22名取込ボタンは撤去済み・関数も DEAD-CODE-798-S1 で撤去）
   var resetBtn=document.getElementById('masterResetBtn');
   if(resetBtn)resetBtn.addEventListener('click',openMasterResetModal);
   // REBUILD-SEMANTICS-001 (#609) Phase2: 完全一致ボタン。クリック時に大会進行中を早期 return（Must Fix#2 二重防御）。
@@ -6455,15 +5929,6 @@ function bindMasterTabEvents(){
       if(typeof showMsg==='function')showMsg('マスタの書き出しに失敗しました','err');
     }
   });
-  var editBtns=document.querySelectorAll('.master-edit-btn');
-  if(editBtns&&editBtns.length){
-    for(var i=0;i<editBtns.length;i++){
-      editBtns[i].addEventListener('click',function(){
-        var mid=this.getAttribute('data-mid');
-        if(mid)openMasterEditModal(mid);
-      });
-    }
-  }
   var delBtns=document.querySelectorAll('.master-delete-btn');
   if(delBtns&&delBtns.length){
     for(var di=0;di<delBtns.length;di++){
@@ -14975,7 +14440,7 @@ function formatMasterSyncResultToast(counts){
 // クリップボード優先、非対応(http等)はファイルダウンロードにフォールバック
 // SAVE-BTN-MEIBO-001: 保存ボタンは「📋 参加者を名簿に反映」（#757 改名前は「📋 名簿を更新」）＝この大会の参加者を支部マスタ（名簿）へ反映するだけの
 //   単機能に一本化した（旧「大会データをコピー」のクリップボード書き出しは撤去）。データの控え/バックアップは
-//   専用の「バックアップ」ボタンに一本化（役割の重複を解消）。saveDataAsFile は互換のため定義を温存（未使用）。
+//   専用の「バックアップ」ボタンに一本化（役割の重複を解消）。旧 saveDataAsFile は DEAD-CODE-798-S1 で撤去した（未使用だった）。
 function saveData(){
   // GUEST-TOURNAMENT-MODE-001 (#760): ゲスト大会中は「📋 参加者を名簿に反映」を実行せず理由を説明する
   //   （ボタンは disabled にせず押下時 toast＝無反応で迷わせない。#757 のトースト結果報告化と方向を揃える）。
@@ -15058,30 +14523,6 @@ function deliverTextFile(text, filename, mime, done){
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
   done({ok:true,route:'download',aborted:false});
-}
-
-function saveDataAsFile(json){
-  try{
-    var now=new Date();
-    var y=now.getFullYear();
-    var m=('0'+(now.getMonth()+1)).slice(-2);
-    var d=('0'+now.getDate()).slice(-2);
-    var hh=('0'+now.getHours()).slice(-2);
-    var mm=('0'+now.getMinutes()).slice(-2);
-    var filename='shogi_taikai_'+y+m+d+'_'+hh+mm+'.json';
-    var blob=new Blob([json],{type:'application/json'});
-    var url=URL.createObjectURL(blob);
-    var a=document.createElement('a');
-    a.href=url;
-    a.download=filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    alert(filename+' に保存しました（端末のダウンロードフォルダ）');
-  }catch(e){
-    alert('保存に失敗しました');
-  }
 }
 
 // 読み込み済みのデータを state 反映して UI を更新（ファイル/貼り付け共通）
@@ -15343,7 +14784,7 @@ function parseTournamentBackup(text){
   return {ok:true,state:st,club_profile:cp};
 }
 
-// coordinator: 現在の state を backup JSON としてダウンロードする（saveDataAsFile を踏襲）。
+// coordinator: 現在の state を backup JSON としてダウンロードする（旧 saveDataAsFile の作りを踏襲）。
 function exportTournamentBackup(){
   try{
     var now=new Date();
@@ -16326,9 +15767,6 @@ function captureResetSnapshot(kind){
     try{ localStorage.removeItem(UNDO_KEY); }catch(e2){}
     return false;
   }
-}
-function hasResetUndoSnapshot(){
-  try{ return !!localStorage.getItem(UNDO_KEY); }catch(e){ return false; }
 }
 // CLUB-PROFILE-001（実装パネル指摘）: 現在の state.classes に無い動的クラスの DOM を除去する共通掃除。
 //   候補は「呼出側が控えた旧クラス集合」に加えて「DOM 実態（受付 section の data-class-id）」も走査する。

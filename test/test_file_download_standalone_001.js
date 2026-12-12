@@ -171,11 +171,11 @@ console.log('=== standalone（navigator.standalone=true）かつ共有可＝navi
     const {readHtml}=require('./lib/app_harness');
     const RAW=readHtml();
     const n=(RAW.match(/a\.download=/g)||[]).length;
-    ok(n===3,'W1 a.download= は deliverTextFile＋マスタ書き出し＋saveDataAsFile の 3 箇所（実測 '+n+'）＝他 2 経路は無改変');
+    // DEAD-CODE-798-S1: saveDataAsFile（未使用）を撤去したので 3→2 箇所。
+    ok(n===2,'W1 a.download= は deliverTextFile＋マスタ書き出し の 2 箇所（実測 '+n+'）＝マスタ書き出しは無改変');
     const bodyExport=RAW.slice(RAW.indexOf('function exportTournamentBackup('),RAW.indexOf('function importTournamentBackupFile'));
     ok(bodyExport.indexOf('deliverTextFile(')>=0&&bodyExport.indexOf('a.download=')<0,'W1a exportTournamentBackup だけが deliverTextFile を通る');
-    const bodySave=RAW.slice(RAW.indexOf('function saveDataAsFile('),RAW.indexOf('function exportTournamentBackup('));
-    ok(bodySave.indexOf('deliverTextFile(')<0,'W1b saveDataAsFile は deliverTextFile を通らない（無改変）');
+    ok(RAW.indexOf('function saveDataAsFile(')<0,'W1b saveDataAsFile は撤去済み（DEAD-CODE-798-S1）');
     const slotTag=(RAW.match(/<div id="backup-export-msg"[^>]*>/)||[''])[0];
     ok(/role="status"/.test(slotTag)&&/class="alert"/.test(slotTag),'W2 バックアップ画面に role=status・class=alert の案内欄がある');
     ok(!/background|color|border|font/.test(slotTag),'W2a 案内欄の inline style は配置だけ（色・罫線・フォントは class 側・§1〜2）');

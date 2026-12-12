@@ -5,10 +5,10 @@
 //     T.  calcTotal: 女性参加者を含む合算が getFee 経由で正しい（旧2値実装なら誤差が出るネガコン込み）。
 //     N.  正規化往復: josei の player を normalizeState 往復 / save→load で取りこぼさない。未知値は ippan 既定（非回帰）。
 //     I.  取込: normalizeBranchMaster（アプリ native 往復で josei 保持・外部段位は ippan 既定維持）/
-//         convertPhase2ParticipantsToMembers / addPlayerFromMaster / createMemberFromParticipant が josei を保持。
+//         addPlayerFromMaster / createMemberFromParticipant が josei を保持。
 //     E.  applyMasterMemberEdit: options.grade='josei' を受理して保持・不正値は invalid_grade_value で拒否。
 //     M.  マスタ一覧（buildMasterTabHtml）: ヘッダ「会費区分」/ josei 行ラベル「女性」。
-//     U.  入力UI: buildMasterEditModalHtml に女性 radio（value=josei・legend「会費区分」）/ makePlayerRow の会費区分 select に女性 option。
+//     U.  入力UI: makePlayerRow の会費区分 select に女性 option。
 //   データは完全架空のみ（架空 …）。shogi_v4.html は変更しない（test/ のみ）。
 
 const fs = require('fs');
@@ -73,12 +73,10 @@ function loadEnv(){
        calcTotal:calcTotal,
        normalizeState:normalizeState,
        normalizeBranchMaster:normalizeBranchMaster,
-       convertPhase2ParticipantsToMembers:convertPhase2ParticipantsToMembers,
        addPlayerFromMaster:addPlayerFromMaster,
        createMemberFromParticipant:createMemberFromParticipant,
        applyMasterMemberEdit:applyMasterMemberEdit,
        buildMasterTabHtml:buildMasterTabHtml,
-       buildMasterEditModalHtml:buildMasterEditModalHtml,
        makePlayerRow:makePlayerRow,
        save:save, load:load,
        STORAGE_KEY:STORAGE_KEY,
@@ -233,15 +231,7 @@ function collectOptions(node, acc){
   assert(mg.m3==='ippan', 'I3 normalizeBranchMaster: 外部段位「二段」は ippan 既定（方針維持）');
   assert(mg.m4==='ippan', 'I4 normalizeBranchMaster: ippan を保持（非回帰）');
 
-  // I-2: convertPhase2ParticipantsToMembers — josei 保持
-  const master0 = {schema_version:1, updated_at:'2026-06-23T00:00:00.000Z', members:[]};
-  const conv = env.convertPhase2ParticipantsToMembers(
-    [{name:'架空女',member:'member',grade:'josei'},{name:'架空般',member:'other',grade:'ippan'}],
-    master0
-  );
-  assert(conv.success===true, 'I5 convertPhase2ParticipantsToMembers: success');
-  assert(conv.members[0].grade==='josei', 'I6 convertPhase2: josei を保持');
-  assert(conv.members[1].grade==='ippan', 'I7 convertPhase2: ippan を保持（非回帰）');
+  // I-2（I5〜I7）: convertPhase2ParticipantsToMembers は DEAD-CODE-798-S1 で関数ごと撤去（UI から到達不能だった）。
 
   // I-3: addPlayerFromMaster — master member の josei を当日 player へ引き継ぐ
   const master1 = {schema_version:1, members:[
@@ -306,18 +296,8 @@ function collectOptions(node, acc){
 {
   const env = loadEnv();
 
-  // U-1: buildMasterEditModalHtml — legend「会費区分」+ josei radio（既存値 josei で checked）
-  const modalJosei = env.buildMasterEditModalHtml({id:'u1',name:'架空女',yomi:'',member:'member',grade:'josei',last_class:null,city:''});
-  assert(modalJosei.indexOf('会費区分')>=0, 'U1 編集モーダルの fieldset legend が「会費区分」');
-  assert(modalJosei.indexOf('value="josei"')>=0, 'U2 編集モーダルに女性 radio（value="josei"）が存在');
-  // josei の member を開いたら josei radio が checked
-  const joseiRadioIdx = modalJosei.indexOf('value="josei"');
-  assert(modalJosei.slice(joseiRadioIdx, joseiRadioIdx+60).indexOf('checked')>=0, 'U3 grade=josei の member は女性 radio が checked');
-
-  // ippan の member を開いたら josei radio は未 checked（非回帰の確認）
-  const modalIppan = env.buildMasterEditModalHtml({id:'u2',name:'架空般',yomi:'',member:'member',grade:'ippan',last_class:null,city:''});
-  const joseiIdx2 = modalIppan.indexOf('value="josei"');
-  assert(modalIppan.slice(joseiIdx2, joseiIdx2+60).indexOf('checked')<0, 'U4 grade=ippan の member は女性 radio が未 checked');
+  // U-1（U1〜U4）: buildMasterEditModalHtml（旧 F7 編集モーダル）は DEAD-CODE-798-S1 で撤去（UI から到達不能だった）。
+  //   現行の編集フォームの女性区分は test_master_sheet.js / test_member_edit_touched_cols_901.js が見ている。
 
   // U-2: makePlayerRow — 会費区分 select に女性 option（value=josei）が存在し、josei player では選択状態
   env._setState(fxState([{id:'pr1',name:'架空女',cls:'A',member:'member',grade:'josei',entry_no:1,yomi:''}]));

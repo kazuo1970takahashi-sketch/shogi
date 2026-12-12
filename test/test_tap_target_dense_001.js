@@ -69,10 +69,9 @@ const RAW = fs.readFileSync(targetPath,'utf8');
   assert(allBtnSm, 'S3-2 6箇所とも id と btn-sm クラスは不変（test_help_002 H4 契約維持）');
 }
 
-// S4: 履歴トグル
+// S4: 履歴トグル（me-history-toggle）は旧 F7 編集モーダルの部品＝DEAD-CODE-798-S1 でモーダルごと撤去（到達不能だった）。
 {
-  assert(/id="me-history-toggle" class="btn-sm" style="[^"]*min-height:44px[^"]*">▼ 履歴情報を開く<\/button>/.test(RAW),
-    'S4 me-history-toggle に min-height:44px');
+  assert(RAW.indexOf('me-history-toggle')<0, 'S4 me-history-toggle は撤去済み（旧 F7 編集モーダル）');
 }
 
 // S4b: 大会履歴タブのクラウド行（L2 P2-1: ？ヘルプ＋読み込む＝6px gap の密集ペア）
