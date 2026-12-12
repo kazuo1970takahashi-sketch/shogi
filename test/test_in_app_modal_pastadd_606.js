@@ -32,7 +32,8 @@ assert(RAW.indexOf('    });\n    return;\n  }\n  // ケース 1') >= 0, 'G ケ�
 assert(count('function(_ok1){') === 1 && count('function(_ok2){') === 1, 'D 追加/変更は 1 箇所ずつ（重複変換なし）');
 
 // bind/呼び出しは温存
-assert(RAW.indexOf('handlePastParticipantClassAdd(mid,cls)') >= 0, 'B1 一覧側の呼び出し温存');
+// B1: 一覧側（旧 .pp-add-btn への結線）は DEAD-CODE-798-S2 で撤去（旧パネルごと生成元が無く、結線が死んでいた）。
+assert(RAW.indexOf("querySelectorAll('.pp-add-btn')") < 0, 'B1 旧 一覧側 .pp-add-btn 結線は撤去済み');
 assert(RAW.indexOf('handlePastParticipantClassAdd(memberId,c)') >= 0, 'B2 シート側 click 呼び出し温存');
 
 // モーダル基盤（前提）

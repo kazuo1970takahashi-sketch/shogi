@@ -98,10 +98,8 @@ function loadEnv(){
        buildResultsClassHtml:buildResultsClassHtml,
        buildCurrentPairingsHtml:buildCurrentPairingsHtml,
        buildTournamentPdfFilename:buildTournamentPdfFilename,
-       buildPastParticipantsPanelHtml:buildPastParticipantsPanelHtml,
        buildArchiveEntryFromState:buildArchiveEntryFromState,
        updateBranchMasterFromTournament:updateBranchMasterFromTournament,
-       mergeTournamentParticipantsIntoMaster:mergeTournamentParticipantsIntoMaster,
        calcFinal:calcFinal,
        getWins:getWins,
        getTopPlayers:getTopPlayers,
@@ -255,19 +253,8 @@ function buildSnapshot(env){
   cap('getTopPlayers__A', function(){ return env.getTopPlayers('A'); });
   cap('buildArchiveEntryFromState__A', function(){ return env.buildArchiveEntryFromState(env._getState(), '2026-06-14T12:00:00.000Z'); });
 
-  // --- 過去参加者パネル（quickFilter=null＝今日非依存。state は注入済み）---
-  cap('buildPastParticipantsPanelHtml__all', function(){ return env.buildPastParticipantsPanelHtml(mkMaster(), '', 'all', null); });
-  cap('buildPastParticipantsPanelHtml__search', function(){ return env.buildPastParticipantsPanelHtml(mkMaster(), '架空', 'all', null); });
-
-  // --- 過去参加者パネル B-4a（#293）: comparator 分岐 + 日付フィルタ + tie-break を FixedDate 下で byte 固定。---
-  //   state.players 空（全 member→未エントリー）で comparator/フィルタ出力に集中。
-  //   recent_last は todayStr 非依存（最終参加日の最大値）/ within_3mo は境界回避 fixture で TZ 非依存。
+  // --- 過去参加者パネル（buildPastParticipantsPanelHtml の 7 ケース）: 旧パネルは DEAD-CODE-798-S2 で撤去したので採取しない。---
   env._setState({players:{A:[],B:[]}});
-  cap('buildPastParticipantsPanelHtml__other_row', function(){ return env.buildPastParticipantsPanelHtml(mkPpOtherRowMaster(), '', 'other', null); });
-  cap('buildPastParticipantsPanelHtml__yomi_row_ka', function(){ return env.buildPastParticipantsPanelHtml(mkMaster(), '', 'ka', null); });
-  cap('buildPastParticipantsPanelHtml__quick_recent_last', function(){ return env.buildPastParticipantsPanelHtml(mkMaster(), '', 'all', 'recent_last'); });
-  cap('buildPastParticipantsPanelHtml__quick_within_3mo', function(){ return env.buildPastParticipantsPanelHtml(mkWithin3moMaster(), '', 'all', 'within_3mo'); });
-  cap('buildPastParticipantsPanelHtml__sort_tie_all', function(){ return env.buildPastParticipantsPanelHtml(mkPpTieMaster(), '', 'all', null); });
 
   // --- 支部マスタ同期（valid tournament_date＝今日非依存。返り値 master を pin）---
   cap('updateBranchMasterFromTournament__existing_and_new', function(){
@@ -281,15 +268,7 @@ function buildSnapshot(env){
     var out = env.updateBranchMasterFromTournament(st, master, meta);
     return out;
   });
-  cap('mergeTournamentParticipantsIntoMaster__one_backup', function(){
-    var tournaments=[{filename:'archive_2026_06_14.json', raw:{
-      players:{A:[{id:'bp1',name:'架空一郎',cls:'A'},{id:'bp2',name:'架空七郎',cls:'A'}],B:[]},
-      report:{date:'2026-06-14',title:'架空バックアップ大会'}
-    }}];
-    var master = mkMaster();
-    var summary = env.mergeTournamentParticipantsIntoMaster(tournaments, master);
-    return { summary: summary, memberCount: master.members.length };
-  });
+  // mergeTournamentParticipantsIntoMaster__one_backup: 移行ウィザードごと DEAD-CODE-798-S2 で撤去したので採取しない。
 
   // ============================================================
   // PHASE B-3 characterization: 参加者表示ヘルパーの現状出力を pin する。

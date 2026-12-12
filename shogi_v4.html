@@ -3417,7 +3417,7 @@ function createMemberFromParticipant(p,master,date){
 }
 
 // Issue #273: 支部マスタ同期/統合のクラス列挙を「全クラス対応」にするための純関数。
-//   旧実装は updateBranchMasterFromTournament / mergeTournamentParticipantsIntoMaster の双方で
+//   旧実装は updateBranchMasterFromTournament / 旧 mergeTournamentParticipantsIntoMaster（DEAD-CODE-798-S2 で撤去）の双方で
 //   var classes=['A','B'] とハードコードしており、addClass()/nextClassId() で追加できる C 以降の
 //   クラス参加者がマスタ同期（「📋 参加者を名簿に反映」）・過去大会統合（「マスタ」タブ）の両経路から
 //   黙って取りこぼされていた。state.classes（normalizeState が常に整える権威リスト・A/B を必ず含む）
@@ -3631,12 +3631,6 @@ var ppQuickFilter=null;  // null | QUICK_FILTER_* のいずれか
 // B-4a（#293）: 過去参加者一覧のソート比較器（buildPastParticipantsPanelHtml から抽出）。
 // 注意（厳守）: 現行挙動を完全維持するため、同値でも 0 を返さず最後に -1/1 を返す。
 //   localeCompare / return 0 / <= / 共通 compare helper / 安定ソート前提への「整理」は禁止。
-// 全タブ: 最終参加日 降順、同日は氏名 昇順。
-function _ppCompareAllRow(a,b){
-  var la=a.last_attended||'',lb=b.last_attended||'';
-  if(la!==lb)return la<lb?1:-1;
-  return (a.name||'')<(b.name||'')?-1:1;
-}
 // 「他」タブ: ふりがな空が先頭、後方に other の人（氏名 昇順）。
 function _ppCompareOtherRow(a,b){
   var aEmpty=!normalizeYomi(a.yomi);
@@ -3708,141 +3702,6 @@ function _buildPpCurrentRegMap(state){
   }
   return currentRegMap;
 }
-// B-4b（#295）: 過去参加者パネルの「3 セクション分割」を純ビルダーへ抽出（現行ロジックの逐語移植）。
-//   cur==='A'→a / cur==='B'→b / それ以外（C 含む）→notEnrolled。「C 落ち」は現状仕様として保持（修正＝別 Issue）。
-function _partitionPpMembersByRegistration(filtered,currentRegMap){
-  var aEnrolledFiltered=[];
-  var bEnrolledFiltered=[];
-  var notEnrolledFiltered=[];
-  for(var fi=0;fi<filtered.length;fi++){
-    var cur=currentRegMap[filtered[fi].id];
-    if(cur==='A')aEnrolledFiltered.push(filtered[fi]);
-    else if(cur==='B')bEnrolledFiltered.push(filtered[fi]);
-    else notEnrolledFiltered.push(filtered[fi]);
-  }
-  return {a:aEnrolledFiltered,b:bEnrolledFiltered,notEnrolled:notEnrolledFiltered};
-}
-
-function buildPastParticipantsPanelHtml(master,filter,yomiRow,quickFilter){
-  var members=(master&&Array.isArray(master.members))?master.members.filter(function(m){return !m.deleted;}):[];
-  var query=filter||'';
-  var row=yomiRow||'all';
-  var qf=(quickFilter===QUICK_FILTER_RECENT_LAST||quickFilter===QUICK_FILTER_WITHIN_3MO||quickFilter===QUICK_FILTER_REGULAR||quickFilter===QUICK_FILTER_NO_YOMI)?quickFilter:null;
-  // クイックフィルタを先に適用（最終大会日基準を全 member に対して計算するため、検索・50音タブ前）
-  var qfApplied=applyQuickFilter(members,qf,todayYmd());
-  var filtered=[];
-  for(var i=0;i<qfApplied.length;i++){
-    var mm=qfApplied[i];
-    if(!matchesPastParticipantQuery(mm,query))continue;
-    if(row!=='all'){
-      // パターン あ: 「他」 = yomi 空 + getYomiInitialRow が other の人
-      var memberRow=getYomiInitialRow(normalizeYomi(mm.yomi));
-      if(memberRow!==row)continue;
-    }
-    filtered.push(mm);
-  }
-  // ソート: 全タブは既存通り（最終参加日降順、同日は氏名昇順）
-  // 各行タブは normalizeYomi(yomi) 昇順、同 yomi なら氏名昇順
-  // 「他」タブは yomi 空が先頭、後方に other の人（氏名昇順）
-  // 比較器は B-4a（#293）で _ppCompare*Row へ抽出（挙動完全同値・同値は 0 を返さず -1/1 を維持）。
-  if(row==='all'){
-    filtered.sort(_ppCompareAllRow);
-  }else if(row==='other'){
-    filtered.sort(_ppCompareOtherRow);
-  }else{
-    filtered.sort(_ppCompareYomiRow);
-  }
-  var html=_buildPpControlsHtml(filter,row,qf);
-  if(members.length===0){
-    html+='<div style="color:#888;font-size:15px;padding:8px 0">支部マスタが空です。「マスタ」タブの「☁ クラウドから取得」（要ログイン）またはインポートで名簿を用意できます。</div>';
-    return html;
-  }
-  if(filtered.length===0){
-    html+='<div style="color:#888;font-size:15px;padding:8px 0">該当する参加者がいません。</div>';
-    return html;
-  }
-  // A-4.2 §3.1.2: 「追加先を選択」ヒント（Should Fix 3 反映）
-  html+='<div id="pp-hint" style="font-size:15px;color:#888;margin-bottom:4px">追加先を選択（A/Bボタンで指定クラスへ追加）</div>';
-  // PP-FULLSCREEN-001: class="pp-list-box" を付与（全画面ビューでは scoped CSS が inline max-height を解除しスクロール1本化）。
-  html+='<div class="pp-list-box" style="max-height:280px;overflow-y:auto;border:1px solid #e0e0e0;border-radius:8px;padding:6px;margin-bottom:8px">';
-  // A-4.3 §2.1 / A-4.5 §2.1: state.players ベースで現在登録中クラスを判定し、3 セクション(A 済 / B 済 / 未エントリー)に分割
-  // B-4b（#295）: currentRegMap 構築と section 分割を純ビルダーへ抽出（挙動完全同値）。
-  //   currentRegMap は下の renderPpRow がクロージャ参照するため、同一ローカルスコープに保持する。
-  var currentRegMap=_buildPpCurrentRegMap(state);
-  var ppSections=_partitionPpMembersByRegistration(filtered,currentRegMap);
-  var aEnrolledFiltered=ppSections.a;
-  var bEnrolledFiltered=ppSections.b;
-  var notEnrolledFiltered=ppSections.notEnrolled;
-  // A-4.5 §2.2 + §4 #6 / A-4.6 §2.1: 行描画 helper。
-  // 行内要素は A-4.3 と同じ + 2 段レイアウト維持(行構造は A-4.5 と完全同一、A-4.4 失敗の轍を踏まない)。
-  // A-4.6: 現クラス active の **ボタン style のみ** 色強調復活(背景色 + ✓ + bold + pp-add-btn-active クラス)。
-  // 前回参加クラス強調(pp-add-btn-highlight、薄琥珀色)は撤廃のまま維持(二重ハイライト混乱回避)。
-  function renderPpRow(fm){
-    var lastClassText=fm.last_class==='A'?'前回:Aクラス':(fm.last_class==='B'?'前回:Bクラス':'');
-    var nameSafe=escapeHtml(fm.name);
-    var midSafe=escapeHtml(fm.id);
-    var aLabelSafe=escapeHtml(fm.name+'をAクラスで追加');
-    var bLabelSafe=escapeHtml(fm.name+'をBクラスで追加');
-    // A-4.6 §2.1: 現クラス判定 → A/B ボタン個別の style を組み立てる
-    var currentCls=currentRegMap[fm.id]||null;
-    var aActive=(currentCls==='A');
-    var bActive=(currentCls==='B');
-    var btnBaseStyle='min-width:44px;min-height:44px;margin-left:8px;border-radius:6px;font-size:15px;cursor:pointer;flex-shrink:0';
-    var aStyle=btnBaseStyle
-      +';font-weight:'+(aActive?'bold':'normal')
-      +';background:'+(aActive?'#bbdefb':'#fff')
-      +';color:'+(aActive?'#0d47a1':'#1976d2')
-      +';border:1px solid '+(aActive?'#0d47a1':'#1976d2');
-    var bStyle=btnBaseStyle
-      +';font-weight:'+(bActive?'bold':'normal')
-      +';background:'+(bActive?'#ffe0b2':'#fff')
-      +';color:'+(bActive?'#5d4037':'#1976d2')
-      +';border:1px solid '+(bActive?'#e65100':'#1976d2');
-    var aClass='pp-add-btn'+(aActive?' pp-add-btn-active':'');
-    var bClass='pp-add-btn'+(bActive?' pp-add-btn-active':'');
-    var aText=aActive?'A ✓':'A';
-    var bText=bActive?'B ✓':'B';
-    // pp-row は 2 段の縦並び。1 段目に氏名(伸縮)+ A/B ボタン、2 段目にメタ情報(ふりがな + 前回 + 日付)
-    var rowHtml='<div class="pp-row" data-mid="'+midSafe+'" style="display:flex;flex-direction:column;gap:2px;padding:6px 4px;border-bottom:1px solid #f0f0f0;cursor:default">';
-    // 既存テスト互換のための隠しマーカー(`.pp-check` 件数カウント用、A-3 e2e 依存)
-    rowHtml+='<input type="hidden" class="pp-check">';
-    // 1 段目: 氏名 + A/B ボタン(氏名は flex:1 で残り全幅、375px でも >= 230px 確保)
-    rowHtml+='<div class="pp-row-main" style="display:flex;align-items:center;gap:8px">';
-    rowHtml+='<span class="pp-name" style="flex:1;min-width:0;font-size:15px;overflow-wrap:anywhere;font-weight:500">'+nameSafe+'</span>';
-    rowHtml+='<button type="button" class="'+aClass+'" data-cls="A" aria-label="'+aLabelSafe+'" title="Aクラスで追加" style="'+aStyle+'">'+aText+'</button>';
-    rowHtml+='<button type="button" class="'+bClass+'" data-cls="B" aria-label="'+bLabelSafe+'" title="Bクラスで追加" style="'+bStyle+'">'+bText+'</button>';
-    rowHtml+='</div>';
-    // 2 段目: メタ情報(ふりがな + 前回:Xクラス + 日付)。値が無ければ要素自体を出さない
-    var hasMeta=(!!fm.yomi)||(!!lastClassText)||(!!fm.last_attended);
-    if(hasMeta){
-      rowHtml+='<div class="pp-row-meta" style="display:flex;align-items:center;gap:8px;font-size:15px;color:#666;padding-left:2px;flex-wrap:wrap">';
-      if(fm.yomi){rowHtml+='<span class="pp-yomi" style="color:#888">'+escapeHtml(normalizeYomi(fm.yomi))+'</span>';}
-      if(lastClassText){rowHtml+='<span class="pp-last-class" style="font-weight:500">'+escapeHtml(lastClassText)+'</span>';}
-      if(fm.last_attended){rowHtml+='<span style="color:#888;margin-left:auto">'+escapeHtml(fm.last_attended)+'</span>';}
-      rowHtml+='</div>';
-    }
-    rowHtml+='</div>';
-    return rowHtml;
-  }
-  // A-4.5 §3.1: セクション描画 helper(各セクション、ヘッダ + 行群 or 「該当なし」)
-  function renderSection(headerLabel,list,cssClass){
-    var secHtml='<div class="pp-section '+cssClass+'" style="margin-bottom:8px">';
-    secHtml+='<div class="pp-section-header" style="font-size:15px;font-weight:600;color:#1F3864;padding:4px 0;border-bottom:1px solid #d0d7e2;margin-bottom:4px">'+headerLabel+' ('+list.length+'名)</div>';
-    if(list.length===0){
-      secHtml+='<div class="pp-empty" style="color:#888;font-size:15px;padding:6px 4px">該当なし</div>';
-    }else{
-      for(var si=0;si<list.length;si++)secHtml+=renderPpRow(list[si]);
-    }
-    secHtml+='</div>';
-    return secHtml;
-  }
-  html+=renderSection('Aクラスエントリー済',aEnrolledFiltered,'pp-section-a-enrolled');
-  html+=renderSection('Bクラスエントリー済',bEnrolledFiltered,'pp-section-b-enrolled');
-  html+=renderSection('未エントリー',notEnrolledFiltered,'pp-section-not-enrolled');
-  html+='</div>';
-  return html;
-}
-
 // ============================================================
 // PP-DENSE-MODE-001 (S2・作者FB 2026-07-02・方式X「追加先モード」承認済): 全画面ピッカーの高密度表示。
 //   - sticky モードバーで「受付するクラス」を選び、名前セルをタップ＝そのクラスで即受付（confirm 無し＝
@@ -3851,7 +3710,7 @@ function buildPastParticipantsPanelHtml(master,filter,yomiRow,quickFilter){
 //     動かない）。2列グリッドで約20名/画面。ふりがな無しは「他」見出しに集約。
 //   - 済セルはクラス色＋✓表示のまま同じ位置に残る。再タップで「クラス変更/受付取消」シート。
 //   - 検索・50音タブ・クイックフィルタ（低頻度）は 🔍 details に格納（id/bind は既存のまま流用）。
-//   旧 buildPastParticipantsPanelHtml / renderPpRow 系は GOLDEN・回帰資産として無改変で温存（UI 未結線化）。
+//   旧 buildPastParticipantsPanelHtml / renderPpRow 系は DEAD-CODE-798-S2 で撤去した（UI から到達できないまま残っていた）。
 var _ppDenseCls=null;
 // L3 P1-b: 🔍 検索 details の開閉状態（memory-only）。再描画で閉じ戻さないために保持する。
 var _ppSearchOpen=false;
@@ -4074,7 +3933,7 @@ function openPpDenseActionSheet(memberId,currentCls){
 }
 
 function bindPpDenseEvents(){
-  // 🔍 details 内の検索/50音タブ/クイックフィルタは既存 bind をそのまま流用（.pp-add-btn は不在＝no-op）。
+  // 🔍 details 内の検索/50音タブ/クイックフィルタは既存 bind をそのまま流用（旧 .pp-add-btn への結線は DEAD-CODE-798-S2 で撤去）。
   bindPastParticipantsPanelEvents();
   // L3 P1-b: ユーザーの開閉操作を追従（toggle）→ 再描画後も open 状態を維持できる。
   var sd=document.querySelector?document.querySelector('.pp-search-details'):null;
@@ -4145,20 +4004,6 @@ function bindPastParticipantsPanelEvents(){
       ppQuickFilter=(ppQuickFilter===key)?null:key;
       var inp=document.getElementById('pp-search');
       renderPastParticipantsPanel(inp?inp.value:'');
-    });
-  }
-  // A-4.2 §3.1.3: A/B ボタン押下で addPlayerFromMaster 経由の即時追加
-  var addBtns=document.querySelectorAll('.pp-add-btn');
-  for(var ai=0;ai<addBtns.length;ai++){
-    addBtns[ai].addEventListener('click',function(e){
-      if(e&&typeof e.preventDefault==='function')e.preventDefault();
-      if(e&&typeof e.stopPropagation==='function')e.stopPropagation();
-      var t=e.currentTarget||e.target;
-      var cls=t&&t.getAttribute?t.getAttribute('data-cls'):'';
-      // mid は親行の data-mid から取得（行に1つだけ存在、属性件数カウント互換）
-      var row=t&&typeof t.closest==='function'?t.closest('.pp-row'):null;
-      var mid=row&&row.getAttribute?row.getAttribute('data-mid'):'';
-      handlePastParticipantClassAdd(mid,cls);
     });
   }
 }
@@ -4330,7 +4175,7 @@ function renderPastParticipantsPanel(filter){
   }
   var panel=document.getElementById('ppPanel');
   if(!panel)return;
-  // PP-DENSE-MODE-001: 描画は高密度ビュー（旧 buildPastParticipantsPanelHtml は回帰資産として温存・UI 未結線）。
+  // PP-DENSE-MODE-001: 描画は高密度ビュー（旧 buildPastParticipantsPanelHtml は DEAD-CODE-798-S2 で撤去）。
   panel.innerHTML=buildPpDenseListHtml(master,filter||'',ppYomiRow,ppQuickFilter);
   bindPpDenseEvents();
 }
@@ -4778,7 +4623,7 @@ function buildMasterTabHtml(master){
   // 削除済み表示中は折りたたみを開いたまま（トグル直後の再描画でメンテ操作を見失わない）。
   html+='<details class="master-maint" style="margin:0 0 12px"'+(_masterShowDeleted?' open':'')+'>';
   // MASTER-MIGRATE-RETIRE-001 (作者判断 2026-07-02): 「📥 過去大会を統合」はブートストラップ用で役目を終えたため
-  //   UI 導線を撤去（openMigrationWizard・bind・テスト資産は温存＝onClickAddOneTable 前例）。過去大会 JSON から
+  //   UI 導線を撤去（openMigrationWizard ほか移行ウィザード一式は DEAD-CODE-798-S2 で撤去）。過去大会 JSON から
   //   会員を回収したい場合は「バックアップ画面で復元→📋 参加者を名簿に反映」で代替できる（誘導文言も更新済み）。
   // MASTER-BULK-PUSH-001: 代わりに「☁ 名簿全体を一括送信」＝ローカル全会員（区分・市町村込み）をクラウドへ
   //   冪等 upsert する初期同期ボタンを置く（ローカルのみ会員の解消・CLOUD-MEMBER-FIELDS-001 とセット）。
@@ -5687,8 +5532,6 @@ function bindMasterTabEvents(){
   if(cloudPullBtn)cloudPullBtn.addEventListener('click',function(){
     pullMembersToMasterUI(_masterCloudStatusFn(''));
   });
-  var btn=document.getElementById('masterMigrateBtn');
-  if(btn)btn.addEventListener('click',openMigrationWizard); // MASTER-MIGRATE-RETIRE-001: ボタン非描画＝no-op（回帰資産として温存）
   // MASTER-BULK-PUSH-001: 名簿全体の一括送信（confirm はクラウド上書きの明示＝N1）。
   var bulkPushBtn=document.getElementById('masterBulkPushBtn');
   if(bulkPushBtn)bulkPushBtn.addEventListener('click',function(){
@@ -5889,218 +5732,6 @@ function renderMasterTab(){
   bindMasterTabEvents();
   // #907: status 要素は上の innerHTML で作り直されている。履歴は JS 側に持っているので描き直す。
   if(typeof renderMasterCloudLog==='function')renderMasterCloudLog();
-}
-
-// ============================================================
-// MIGRATION WIZARD (F9): 過去大会データを支部マスタに統合
-// ============================================================
-
-// 仕様書 v6 §3.6 / Codex Minor #1: 破損マスタ状態でマイグレ起動時に警告を表示。
-// opts.corrupted=true のとき、モーダル冒頭に警告バナーを描画。
-function buildMigrationModalHtml(opts){
-  var corrupted=!!(opts&&opts.corrupted);
-  var html='<div style="background:#fff;border-radius:12px;padding:24px;max-width:600px;width:100%;max-height:85vh;overflow-y:auto">';
-  if(corrupted){
-    html+='<div class="mig-corrupt-warning" style="background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:12px;margin-bottom:12px;font-size:15px;color:#92400e;line-height:1.5">⚠️ 既存の支部マスタが破損していました。このマイグレーションで再構築されます（既存マスタは破棄されます）。</div>';
-  }
-  html+='<h3 style="margin-bottom:8px;font-size:16px;font-weight:500;color:#1F3864">過去大会の統合（支部マスタへ）</h3>';
-  // M5: 「読み込み」との違いを明記
-  html+='<p style="font-size:15px;color:#444;line-height:1.6;margin-bottom:8px">過去大会の参加者を支部マスタに取り込みます。<strong>大会そのものを復元する機能ではありません。</strong></p>';
-  html+='<p style="font-size:15px;color:#444;line-height:1.6;margin-bottom:8px">以前に保存・バックアップした大会データ（JSON）を貼り付けてください：</p>';
-  html+='<textarea id="mig-paste-area" rows="8" style="width:100%;font-size:16px;font-family:monospace;border:1px solid #ccc;border-radius:6px;padding:8px;box-sizing:border-box" placeholder="ここに大会データを貼り付けてください"></textarea>';
-  html+='<p style="font-size:15px;color:#666;line-height:1.5;margin-top:8px;margin-bottom:0">複数大会をまとめて取り込む場合は、1大会分を貼り付けたあとに空行を1行入れて、次の大会データを貼り付けてください。</p>';
-  // M3: 既存ファイル保有者向けの代替案内
-  html+='<p style="font-size:15px;color:#666;line-height:1.5;margin-top:4px;margin-bottom:12px">ファイルとして保存してある場合は、ファイルを開いて中身をコピーし、ここに貼り付けてください。</p>';
-  html+='<div id="mig-status" style="font-size:15px;color:#555;margin-bottom:12px;min-height:1.5em;line-height:1.6"></div>';
-  html+='<div style="display:flex;gap:8px;justify-content:flex-end">';
-  html+='<button type="button" id="mig-cancel" class="btn-sm" style="background:#fff">閉じる</button>';
-  html+='<button type="button" class="btn-primary" id="mig-run">統合を実行</button>';
-  html+='</div></div>';
-  return html;
-}
-
-function bindMigrationModalEvents(){
-  var cancelBtn=document.getElementById('mig-cancel');
-  if(cancelBtn)cancelBtn.addEventListener('click',function(){
-    var m=document.getElementById('mig-modal');if(m)m.remove();
-  });
-  var runBtn=document.getElementById('mig-run');
-  if(runBtn)runBtn.addEventListener('click',function(){
-    var textarea=document.getElementById('mig-paste-area');
-    if(textarea)textarea.blur();
-    var text=textarea?textarea.value:'';
-    if(!text||!text.trim()){alert('大会データを貼り付けてください');return;}
-    var statusEl=document.getElementById('mig-status');
-    if(statusEl)statusEl.textContent='読み込み中...';
-    var parsed=parseTournamentTextInput(text);
-    var tournaments=parsed.tournaments;
-    var errors=parsed.errors;
-    if(tournaments.length===0){
-      if(statusEl){
-        statusEl.textContent=errors.length===0
-          ?'大会データが見つかりませんでした'
-          :'貼り付けたデータの形式が正しくありません（'+errors.length+'件パース失敗）';
-      }
-      return;
-    }
-    try{
-      var master=loadBranchMaster();
-      var summary=mergeTournamentParticipantsIntoMaster(tournaments,master);
-      // SAVE-UX-NONQUOTA-NOTIFY-001 (Codex P2): 保存失敗時は成功サマリを出さない
-      //   （saveBranchMaster が既に warn を表示済。statusEl も失敗を明示してバックアップへ誘導する）。
-      var saved=saveBranchMaster(master);
-      if(saved){
-        var msg=summary.tournaments+'大会を読込：新規追加 '+summary.added+'名 / 既存統合 '+summary.matched+'件 / スキップ '+summary.skipped+'件';
-        if(errors.length>0)msg+='（'+errors.length+'件は形式エラーで失敗）';
-        if(statusEl)statusEl.textContent=msg;
-      }else if(statusEl){
-        // SAVE-UX-NONQUOTA-NOTIFY-001 (Codex P2-A): 保存に失敗した場合、統合結果はメモリ上にしか存在せず
-        //   localStorage は統合前のまま。ここで「マスタをエクスポート」を案内すると loadBranchMaster() 経由で
-        //   統合前（古い）データを書き出してしまい、統合結果を失う誤誘導になる。よって復旧策として通常の
-        //   エクスポートは案内せず、「統合は保存されていない（マスタは変更前のまま）」ことを明示する。
-        statusEl.textContent='統合内容は保存されませんでした（支部マスタは統合前のまま変更されていません）。空き容量を確保するかプライベートブラウズを解除し、もう一度統合してください';
-      }
-      renderMasterTab();
-      renderPastParticipantsPanel();
-    }catch(err){
-      if(statusEl)statusEl.textContent='統合に失敗：'+(err&&err.message?err.message:String(err));
-    }
-  });
-}
-
-function openMigrationWizard(){
-  var existing=document.getElementById('mig-modal');
-  if(existing)existing.remove();
-  // 仕様書 v6 §3.6 / Codex Minor #1: 破損マスタを検出したらモーダルに警告を表示
-  var master=loadBranchMaster();
-  var corrupted=!!(master&&master._loaded_with_corruption);
-  var modal=document.createElement('div');
-  modal.id='mig-modal';
-  modal.style.cssText='position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
-  modal.innerHTML=buildMigrationModalHtml({corrupted:corrupted});
-  document.body.appendChild(modal);
-  bindMigrationModalEvents();
-}
-
-// UTILITY: テキスト入力から複数の大会データをパース
-//   - 空行で大会を区切る
-//   - 改行コード CRLF/LF/CR を正規化
-//   - BOM を除去
-//   - 各ブロックを JSON.parse → 呼び出し側で normalizeState 等を適用
-//   - 原則 throw しない（想定外の内部例外のみ throw）
-//
-// 戻り値: { tournaments: [{raw, source}, ...], errors: [string, ...] }
-//   - 空文字 / 空白のみ: { tournaments: [], errors: [] }
-//   - 全件パース失敗:    { tournaments: [], errors: [...] }
-//   - 一部成功:          { tournaments: [成功分], errors: [失敗分] }
-function parseTournamentTextInput(text){
-  if(!text||typeof text!=='string'){
-    return {tournaments:[],errors:[]};
-  }
-  if(text.charCodeAt(0)===0xFEFF){
-    text=text.slice(1);
-  }
-  text=text.replace(/\r\n/g,'\n').replace(/\r/g,'\n');
-  if(!text.trim()){
-    return {tournaments:[],errors:[]};
-  }
-  var blocks=text.split(/\n\s*\n+/);
-  var tournaments=[];
-  var errors=[];
-  blocks.forEach(function(block,idx){
-    var trimmed=block.trim();
-    if(!trimmed)return;
-    try{
-      var raw=JSON.parse(trimmed);
-      tournaments.push({raw:raw,source:'block '+(idx+1)});
-    }catch(e){
-      errors.push('block '+(idx+1)+': パースに失敗 - '+e.message);
-    }
-  });
-  return {tournaments:tournaments,errors:errors};
-}
-
-function deriveTournamentMetaForMigration(raw,filename,master){
-  if(raw&&typeof raw.tournament_id==='string'&&raw.tournament_id){
-    var tdate=isValidYmd(raw.tournament_date)?raw.tournament_date:null;
-    if(!tdate&&raw.report&&typeof raw.report.date==='string'){
-      var rm0=raw.report.date.match(/(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日/);
-      if(rm0)tdate=rm0[1]+'-'+('0'+rm0[2]).slice(-2)+'-'+('0'+rm0[3]).slice(-2);
-    }
-    return {tournament_id:raw.tournament_id, tournament_date:tdate||todayYmd()};
-  }
-  var date=null;
-  var fm=filename&&filename.match(/(\d{4})(\d{2})(\d{2})/);
-  if(fm)date=fm[1]+'-'+fm[2]+'-'+fm[3];
-  if(!date&&raw&&raw.report&&typeof raw.report.date==='string'){
-    var rm=raw.report.date.match(/(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日/);
-    if(rm)date=rm[1]+'-'+('0'+rm[2]).slice(-2)+'-'+('0'+rm[3]).slice(-2);
-  }
-  if(!date)date=todayYmd();
-  var base='t_'+date.replace(/-/g,'_');
-  var existing={};
-  for(var i=0;i<master.members.length;i++){
-    var arr=master.members[i].tournament_ids||[];
-    for(var j=0;j<arr.length;j++)existing[arr[j]]=true;
-  }
-  var id=base; var n=2;
-  while(existing[id]){id=base+'_'+n;n++;}
-  return {tournament_id:id, tournament_date:date};
-}
-
-function mergeTournamentParticipantsIntoMaster(tournaments,master){
-  var added=0, matched=0, skipped=0;
-  for(var t=0;t<tournaments.length;t++){
-    var entry=tournaments[t];
-    var raw=entry&&entry.raw;
-    if(!raw||typeof raw!=='object'){skipped++;continue;}
-    var tempState=normalizeState(raw);
-    var meta=deriveTournamentMetaForMigration(raw,entry.filename||'',master);
-    // Issue #273: A/B 固定をやめ、各大会の tempState の全クラス（state.classes / players キー）を走査し、
-    //   C 以降のクラス参加者が過去大会統合から取りこぼされる問題を解消する。A/B のみの大会は同順・不変。
-    var classes=listClassIdsForMasterSync(tempState);
-    for(var ci=0;ci<classes.length;ci++){
-      var cls=classes[ci];
-      var players=tempState.players[cls]||[];
-      for(var pi=0;pi<players.length;pi++){
-        var p=players[pi];
-        if(!p||!p.name)continue;
-        var member=null;
-        if(typeof p.member_id==='string'&&p.member_id){
-          for(var mi=0;mi<master.members.length;mi++){
-            if(master.members[mi].id===p.member_id){member=master.members[mi];break;}
-          }
-        }
-        if(!member){
-          var cands=findMemberCandidates({name:p.name},master);
-          if(cands.length===1){
-            member=cands[0]; matched++;
-          }else{
-            // 0件 → 新規。複数 → 自動統合しない（仕様書 7.5）→ 新規作成
-            try{
-              member=createMemberFromParticipant(p,master,meta.tournament_date);
-              master.members.push(member); added++;
-            }catch(e){skipped++;continue;}
-          }
-        }else{
-          matched++;
-        }
-        addTournamentIdOnce(member,meta.tournament_id);
-        // Issue #273 / Codex P1: 統合経路も同様に last_class を「最新出席のクラス」に揃える。
-        //   この大会が member の最新出席（既存 last_attended 以降、または初出席）になるときだけ上書きし、
-        //   古い大会で新しいクラスを潰さない。CLASS-VARIABLE-002 (#768): 不変条件は「isSafeClassId 以外は null」
-        //   へ一般化（C+ も記録・不正 id のみ null）。
-        var isLatestAttendance273=isValidYmd(meta.tournament_date)&&(!member.last_attended||meta.tournament_date>=member.last_attended);
-        if(isValidYmd(meta.tournament_date)){
-          if(!member.last_attended||meta.tournament_date>=member.last_attended)member.last_attended=meta.tournament_date;
-          if(!member.first_attended||meta.tournament_date<member.first_attended)member.first_attended=meta.tournament_date;
-        }
-        if(isLatestAttendance273)member.last_class=isSafeClassId(p.cls)?p.cls:null;  // CLASS-VARIABLE-002 (#768): C+ も記録
-        recalcMemberAttendance(member);
-      }
-    }
-  }
-  return {tournaments:tournaments.length, added:added, matched:matched, skipped:skipped};
 }
 
 // ============================================================
@@ -9433,64 +9064,6 @@ function renderClassReadiness(classId,classInfo,players){
 //   読み取り専用の readiness 表示（describeClassReadiness / renderClassReadiness）は残置する。
 //   validateStartableClass の既存判定（2名以上・偶数）は不変・流用しない。
 
-// ROUND-CLASS-START-004 (spec §13.2.1):
-//   bulk で「errors 0 件 + candidates 0 件」のとき、skip 内訳を見て文言を分ける pure helper。
-function resolveNoCandidateMessage(skipped){
-  var arr=Array.isArray(skipped)?skipped:[];
-  var hasEmpty=false,hasAlreadyStarted=false;
-  for(var i=0;i<arr.length;i++){
-    var s=arr[i];if(!s)continue;
-    if(s.kind==='skip-empty')hasEmpty=true;
-    if(s.kind==='skip-already-started')hasAlreadyStarted=true;
-  }
-  if(hasEmpty&&!hasAlreadyStarted)return '開始できるクラスがありません。参加者を登録してください。';
-  if(hasAlreadyStarted&&!hasEmpty)return '未開始のクラスはありません。';
-  return '開始対象のクラスがありません。';
-}
-
-// ROUND-CLASS-START-004 (spec §6.3.3):
-//   #startBtn 用 bulk collector。all-or-nothing validation。
-//   pure 関数（グローバル state 非参照、引数のみで動作）。spec §10.3 / §6.6。
-//   返り値: {ok, candidates:[classId], errors:[{classId,kind,message}], skipped:[{classId,kind}]}
-//   error 優先順位:
-//     1. total-too-few（クラス横断、最優先）
-//     2. per-class too-few / odd（validateStartableClass 内部で確定）
-//     3. no-candidate（errors 0 件 + candidates 0 件のフォールバック）
-function collectStartCandidates(classes,players){
-  if(!Array.isArray(classes))return {ok:false,candidates:[],errors:[{classId:null,kind:'no-candidate',message:'クラス情報が初期化されていません'}],skipped:[]};
-  var safePlayers=(players&&typeof players==='object')?players:{};
-  var total=0;
-  for(var i=0;i<classes.length;i++){
-    var ci=classes[i];if(!ci||typeof ci.id!=='string')continue;
-    var arr=safePlayers[ci.id];
-    if(Array.isArray(arr))total+=arr.length;
-  }
-  if(total<2){
-    return {ok:false,candidates:[],errors:[{classId:null,kind:'total-too-few',message:'参加者が少なすぎます'}],skipped:[]};
-  }
-  var errors=[];
-  var candidates=[];
-  var skipped=[];
-  for(var k=0;k<classes.length;k++){
-    var c=classes[k];if(!c||typeof c.id!=='string')continue;
-    var r=validateStartableClass(c,safePlayers[c.id]);
-    switch(r.kind){
-      case 'ok':                   candidates.push(c.id); break;
-      case 'skip-empty':           skipped.push({classId:c.id,kind:'skip-empty'}); break;
-      case 'skip-already-started': skipped.push({classId:c.id,kind:'skip-already-started'}); break;
-      case 'too-few':              errors.push({classId:c.id,kind:'too-few',message:r.message}); break;
-      case 'odd':                  errors.push({classId:c.id,kind:'odd',message:r.message}); break;
-    }
-  }
-  if(errors.length>0){
-    return {ok:false,candidates:[],errors:errors,skipped:skipped};
-  }
-  if(candidates.length===0){
-    return {ok:false,candidates:[],errors:[{classId:null,kind:'no-candidate',message:resolveNoCandidateMessage(skipped)}],skipped:skipped};
-  }
-  return {ok:true,candidates:candidates,errors:[],skipped:skipped};
-}
-
 // ROUND-CLASS-START-004 (spec §6.3.4 / §7.6):
 //   startTournamentForClass(classId) 用 single collector。class atomic。
 //   他クラスの state を見ない（classes は classInfo 解決のみ）。
@@ -9525,26 +9098,6 @@ function collectStartCandidateForClass(classId,classes,players){
       return {ok:false,candidateClassId:null,error:{kind:r.kind,message:r.message}};
   }
   return {ok:false,candidateClassId:null,error:{kind:'unknown-class',message:'クラスが見つかりません'}};
-}
-
-// ROUND-CLASS-START-004 (spec §13.2):
-//   bulk validation errors を集約表示する UI helper。
-//   1 件 → kind に応じて showMsg / alert / showMsg('warn')。複数件 → 1 alert にまとめる。
-function showStartValidationErrors(errors){
-  var arr=Array.isArray(errors)?errors:[];
-  if(arr.length===0)return;
-  if(arr.length===1){
-    var e=arr[0];
-    if(e.kind==='total-too-few'){showMsg(e.message,'err');return;}
-    if(e.kind==='no-candidate'){alert(e.message);return;}
-    if(e.kind==='too-few'){showMsg(e.message,'warn');return;}
-    if(e.kind==='odd'){showMsg(e.message,'warn');return;}
-    showMsg(e.message||'対局を開始できません','err');
-    return;
-  }
-  var msgs=[];
-  for(var i=0;i<arr.length;i++){if(arr[i]&&arr[i].message)msgs.push(arr[i].message);}
-  alert('対局を開始できません：\n\n'+msgs.join('\n'));
 }
 
 // ROUND-CLASS-START-004 (spec §6.4):
@@ -9625,60 +9178,6 @@ function verifyStartSavedForCandidates(candidates){
 function goToTournamentFromReg(){
   save();
   showTab('tournament');
-}
-
-// ROUND-CLASS-START-004 (spec §6.6):
-//   全クラス一括開始の atomic wrapper（bulk atomic）。
-//   START-UX-CONSOLIDATE-001 以降、本関数は UI から呼ばれない legacy / deprecated helper。
-//     - 旧 #startBtn の click bind は goToTournamentFromReg（ナビ専用）へ置換済み。
-//     - 物理削除・リネームは後続PRで棚卸しする（設計 §6 / §14）。互換のため温存する。
-//   - 既存の `if(state.started===true)` 全クラス開始済 fast-path / hasOngoing fail-safe は
-//     spec §6.6 / §7.5 に従い温存（B クラス後追い開始は別途 startTournamentForClass を使う）。
-//   - validate phase: collectStartCandidates（pure、state を読むだけ）
-//   - mutate phase:   applyStartForCandidates（atomic、validate 済 candidates のみ書く）
-//   - 旧 startTournament の直接 mutate（state.started=true / pairings/results 直書き /
-//     generatePairing per class）は applyStartForCandidates 内部に集約済み。
-//   - SAVE-003 verify は verifyStartSavedForCandidates で classId 単位（spec §6.5）。
-function startTournament(){
-  // RECEPTION-UX-START-BUTTON-GUARD-IMPL-LIGHT (PR #111 §9.1) +
-  // RESET-UX-PARTIAL-RESET-IMPL-LIGHT 同期更新 (PR #113 §9.1.1 H-1 / §10.1):
-  //   大会開始済みでの「登録完了・対局開始」再クリックを案内付きで止める。
-  //   ROUND-CLASS-START-004: state.started は all-class OR の互換フィールド。
-  //   一部 class のみ開始済の場合も guard が発火する（B 後追いは startTournamentForClass('B')）。
-  if(state.started===true){
-    alert('大会はすでに開始されています。\n参加者を変更する場合は、先に「大会進行データをリセット」を実行してください。\n大会進行データをリセットすると、参加者一覧は残したまま、現在の組み合わせ・勝敗結果は削除されます。');
-    return;
-  }
-  // ROUND-CLASS-START-004b (Codex Should Fix S2):
-  //   hasOngoing fail-safe を state.classes 駆動に置換（A/B literal 解消）。
-  //   spec §6.6 / inventory §4.4 に従い温存（state.started=false で pairings/results のみ
-  //   残る異常データの保護）。通常フローでは到達しない（state.started===true guard と排他）。
-  var hasOngoing=false;
-  if(state.started&&Array.isArray(state.classes)){
-    for(var hi=0;hi<state.classes.length;hi++){
-      var hc=state.classes[hi];if(!hc||typeof hc.id!=='string')continue;
-      var hp=(state.pairings&&state.pairings[hc.id])||[];
-      var hr=(state.results&&state.results[hc.id])||[];
-      if(hp.length>0||hr.length>0){hasOngoing=true;break;}
-    }
-  }
-  if(hasOngoing){
-    if(!confirm('進行中の大会データがあります。再開始すると現在の結果が消えます。続けますか？'))return;
-  }
-  // ROUND-CLASS-START-004 (spec §6.6 atomic wrapper):
-  //   validate phase: 対象クラス全件を pure validator で検証。total-too-few（参加者が少なすぎます）
-  //   / Aクラスが奇数です / Bクラスが奇数です などの error は collectStartCandidates が
-  //   validator 経由で生成（旧 inline 検査は ROUND-CLASS-START-004b で完全に削除、
-  //   validator に集約）。1 件でも error があれば state を一切変更せず return（bulk atomic）。
-  var v=collectStartCandidates(state.classes,state.players);
-  if(!v.ok){showStartValidationErrors(v.errors);return;}
-  // mutate phase: applyStartForCandidates 内で pairings/results 初期化 / setClassStarted /
-  //   generatePairing(classId) を candidate ごとに実行。
-  applyStartForCandidates(v.candidates);
-  showTab('tournament');
-  // SAVE-003 verify は verifyStartSavedForCandidates で classId 単位（spec §6.5）。
-  verifyStartSavedForCandidates(v.candidates);
-  if(typeof promptMilestoneBackup==='function')promptMilestoneBackup('start','大会を開始しました（参加者の登録が完了）');
 }
 
 // ROUND-CLASS-START-004 (spec §7.6):
