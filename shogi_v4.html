@@ -931,11 +931,8 @@ body.live-qr-open{overflow:hidden}
         <div class="rep-hint" id="rep-time-preview"></div>
       </div>
       <div class="rep-fld"><label>申し送り事項</label><textarea id="rep-note" placeholder="特になし"></textarea></div>
-      <!-- REPORT-UX-007A: FAX番号は schema/保存互換で残置するが downloadReport では非出力。事務局名は footer で参照。 -->
-      <div class="rep-g2">
-        <div><label>FAX番号</label><input type="text" id="rep-fax" placeholder="943-9443"></div>
-        <div><label>事務局名</label><input type="text" id="rep-office-name" placeholder="沼津支部事務局"></div>
-      </div>
+      <!-- REPORT-FAX-FIELD-REMOVE-001: FAX番号の入力欄は撤去（帳票に出ない値だった）。state.report.fax は schema/保存互換で残置。事務局名は footer で参照。 -->
+      <div class="rep-fld"><label>事務局名</label><input type="text" id="rep-office-name" placeholder="沼津支部事務局"></div>
       <!-- REPORT-UX-007B-1: 会計提出文（footer 2行目 / accountingNote）。既定 '※役員会で…提出ください。'。改行維持→帳票で<br>。 -->
       <div class="rep-fld"><label>会計提出文</label><textarea id="rep-accounting-note" placeholder="※役員会で会計長へ収支報告書として提出ください。"></textarea></div>
       <!-- CLUB-PROFILE-001: クラブ既定の明示保存（作者決定＝自動反映しない）。置き場所は
@@ -946,7 +943,7 @@ body.live-qr-open{overflow:hidden}
         <summary class="club-profile-summary">⚙ クラブの既定（全リセット後の初期値）を保存する</summary>
         <div style="margin-top:8px">
           <button type="button" id="saveClubProfileBtn" class="btn-outline-primary" style="width:100%;min-height:44px">💾 この設定をクラブの既定として保存</button>
-          <div style="font-size:15px;color:#777;margin-top:5px;line-height:1.5">全リセット後も、この端末では上の報告書設定（大会名・主催・会場・開始/終了時刻・FAX・事務局名・会計提出文・賞金・持ち時間）と現在のクラス構成・回戦数が初期値になります。開催日・正副役員・申し送りは保存されません（大会ごとの値）。<br>※ 空欄のまま保存できるのは FAX・事務局名・会計提出文の3つです（そのクラブに無い項目は帳票にも出ません）。大会名・主催・会場・賞金は空欄にすると既定値に戻ります。</div>
+          <div style="font-size:15px;color:#777;margin-top:5px;line-height:1.5">全リセット後も、この端末では上の報告書設定（大会名・主催・会場・開始/終了時刻・事務局名・会計提出文・賞金・持ち時間）と現在のクラス構成・回戦数が初期値になります。開催日・正副役員・申し送りは保存されません（大会ごとの値）。<br>※ 空欄のまま保存できるのは事務局名・会計提出文の2つです（そのクラブに無い項目は帳票にも出ません）。大会名・主催・会場・賞金は空欄にすると既定値に戻ります。</div>
         </div>
       </details>
     </div>
