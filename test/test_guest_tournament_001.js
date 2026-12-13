@@ -115,7 +115,7 @@ assert(RAW.indexOf("changePlayerClass(memberId,cls,master,state,_guestClsChg?{sk
 
 // C. changePlayerClass: skipMasterUpdate の有無で master.last_class の扱いだけが変わる（player 側は同一）
 {
-  const NAMES = ['isValidEntryNo','reconcileEntryNos','nextEntryNoForClass','isSafeClassId','listClassIdsForMasterSync','changePlayerClass'];  // CLASS-VARIABLE-002 (#768): changePlayerClass の新依存2関数を供給
+  const NAMES = ['isValidEntryNo','reconcileEntryNos','nextEntryNoForClass','isSafeClassId','listClassIdsForMasterSync','classChangeBlockReason','changePlayerClass'];  // CLASS-VARIABLE-002 (#768): changePlayerClass の新依存2関数を供給
   const src = NAMES.map(n => extractFn(RAW, n));
   assert(src.every(s => !!s), 'C0 changePlayerClass と依存関数が抽出できる');
   const env = loadIsolated(NAMES, { prelude: { state: null } }).api();
