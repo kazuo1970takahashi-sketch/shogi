@@ -3373,9 +3373,13 @@ function buildClassChangeBlockedMessage(memberName,oldCls,reason){
     +'クラスを変えてやり直すときは、先に「大会進行データをリセット」を実行してください（参加者一覧は残ります）。';
 }
 // CLASS-CHANGE-AFTER-RESULT-001 (#993): 止めた理由（N5）は、押したシートの中のスロットに出す（STYLE-GUIDE §3 N5・§3.2）。
-//   シートを開いた時点では空・非表示（まだ押していない段階で danger を出さない）。色は .chg-err と同じ値（新色なし）。
+//   シートを開いた時点では本文が空・非表示（まだ押していない段階で danger を出さない）。
+//   色・フォント・枠は既存クラス .bulk-err をそのまま使う（新しい CSS・新色なし。Codex 2巡目 P2）。インライン style はレイアウトのみ（STYLE-GUIDE §2.2-4）。
+//   見出しと本文に .bulk-err-head / .bulk-err-body は使わない（#887 の pin Q5 が「見出し語の存在」をその class 名で見張っており、ここで使うと変異 S5 を殺せなくなる）。
 function buildClassChangeBlockedSlotHtml(){
-  return '<div class="cls-chg-blocked" role="alert" aria-live="assertive" hidden style="margin:0 0 12px;padding:8px 10px;border-radius:6px;font-size:15px;line-height:1.5;background:#fdecea;color:#a50e0e;border:1px solid #d93025"></div>';
+  return '<div class="cls-chg-blocked bulk-err" role="alert" aria-live="assertive" hidden>'
+    +'<strong class="cls-chg-blocked-head" style="display:block;margin-bottom:2px">\u26a0 クラスを変更できません</strong>'
+    +'<span class="cls-chg-blocked-body" style="white-space:pre-line;overflow-wrap:anywhere"></span></div>';
 }
 // 止めるべきならシート内スロットに理由を出して true（シートは閉じない・確認も出さない）。止めないなら false。
 function showClassChangeBlockedInSheet(sheet,memberId,cls){
@@ -3387,9 +3391,10 @@ function showClassChangeBlockedInSheet(sheet,memberId,cls){
   var reason=classChangeBlockReason(pl.id,cls,state);
   if(!reason)return false;
   var blkSlot=sheet.querySelector('.cls-chg-blocked');
-  if(!blkSlot)return false;
-  blkSlot.innerHTML='<strong style="display:block;margin-bottom:2px">\u26a0 クラスを変更できません</strong>'
-    +'<span style="white-space:pre-line;overflow-wrap:anywhere">'+escapeHtml(buildClassChangeBlockedMessage(pl.name,cls,reason).replace('\n\n','\n'))+'</span>';
+  var blkBody=blkSlot?blkSlot.querySelector('.cls-chg-blocked-body'):null;
+  if(!blkBody)return false;
+  // 本文は textContent（氏名が入るため HTML として解釈させない）。段落間の空行は詰める（小さい画面で高さを取りすぎない）。
+  blkBody.textContent=buildClassChangeBlockedMessage(pl.name,cls,reason).replace('\n\n','\n');
   blkSlot.hidden=false;
   // 小さい画面でシートが画面より高くなっても「キャンセル」まで届くよう、止めたときだけシートの箱をスクロール可能にする（理由は先頭に出る）。
   var box=blkSlot.parentNode;

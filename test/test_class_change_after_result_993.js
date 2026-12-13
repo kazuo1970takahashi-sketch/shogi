@@ -25,7 +25,7 @@ const path = require('path');
 const { loadApp, readHtml } = require(path.join(__dirname, 'lib', 'app_harness.js'));
 
 const TARGET = process.argv[2] || 'shogi_v4.html';
-const EXPECTED_CHECKS = 71;   // 実行本数の下限（assertion が走らないまま緑になるのを防ぐ）
+const EXPECTED_CHECKS = 76;   // 実行本数の下限（assertion が走らないまま緑になるのを防ぐ）
 const RAW = readHtml(TARGET);
 
 let pass = 0, fail = 0;
@@ -169,30 +169,38 @@ function boot(kind) {
   const show = app.fn('showClassChangeBlockedInSheet');
   function fakeSheet() {
     const box = { style: {}, scrollTop: 99 };
-    const slot = { hidden: true, innerHTML: '', parentNode: box };
-    return { slot: slot, box: box, querySelector: function (sel) { return sel === '.cls-chg-blocked' ? slot : null; } };
+    const body = { textContent: '' };
+    const slot = { hidden: true, parentNode: box, body: body, querySelector: function (sel) { return sel === '.cls-chg-blocked-body' ? body : null; } };
+    return { slot: slot, box: box, body: body, querySelector: function (sel) { return sel === '.cls-chg-blocked' ? slot : null; } };
   }
   let sh = fakeSheet();
   assert(show(sh, 'm5', 'A') === true, 'S1 結果がある人（m5）→ true（呼び出し側はシートを閉じない）');
   assert(sh.slot.hidden === false, 'S2 スロットを表示する');
-  assert(sh.slot.innerHTML.indexOf('<strong') === 0 && sh.slot.innerHTML.indexOf('⚠ クラスを変更できません</strong>') > 0, 'S3 見出し語「⚠ クラスを変更できません」を先頭に添える（色だけに意味を載せない）');
-  assert(sh.slot.innerHTML.indexOf('架空5郎さんには Aクラス で1試合分の勝敗結果') > 0 && sh.slot.innerHTML.indexOf('「大会進行データをリセット」') > 0, 'S4 理由と次の行動が入る');
+  assert(sh.body.textContent.indexOf('架空5郎さんには Aクラス で1試合分の勝敗結果') === 0, 'S3 本文は理由から始まる');
+  assert(sh.body.textContent.indexOf('「大会進行データをリセット」') > 0 && sh.body.textContent.indexOf('\n\n') < 0 && sh.body.textContent.split('\n').length === 2, 'S4 次の行動が入り、理由と次の行動の 2 行（空行なし）');
   assert(sh.box.style.maxHeight === '100%' && sh.box.style.overflowY === 'auto' && sh.box.scrollTop === 0, 'S5 止めたときだけ箱をスクロール可能にし、先頭（理由）を見せる');
   sh = fakeSheet();
-  assert(show(sh, 'm1', 'A') === true && sh.slot.innerHTML.indexOf('現在の組み合わせに入っている') > 0, 'S6 組み合わせに居る人（m1）→ true・理由は組み合わせ');
-  // 氏名は escape される
+  assert(show(sh, 'm1', 'A') === true && sh.body.textContent.indexOf('現在の組み合わせに入っている') > 0, 'S6 組み合わせに居る人（m1）→ true・理由は組み合わせ');
+  // 氏名は textContent で入れる（HTML として解釈させない）
   app.state.players.A[4].name = '架空<b>5';
   sh = fakeSheet(); show(sh, 'm5', 'A');
-  assert(sh.slot.innerHTML.indexOf('架空&lt;b&gt;5さん') > 0 && sh.slot.innerHTML.indexOf('架空<b>5') < 0, 'S7 氏名は escape して入れる');
+  assert(sh.body.textContent.indexOf('架空<b>5さん') === 0, 'S7 氏名は textContent にそのまま入る（innerHTML に流さない）');
+  const fnSrc = String(app.fn('showClassChangeBlockedInSheet'));
+  assert(fnSrc.indexOf('innerHTML') < 0 && fnSrc.indexOf('insertAdjacentHTML') < 0, 'S7b 表示関数の中に innerHTML 系が無い');
   const p = boot('partial');
   sh = fakeSheet();
-  assert(p.app.call('showClassChangeBlockedInSheet', sh, 'm3', 'A') === false && sh.slot.hidden === true && sh.slot.innerHTML === '', 'S8 待機者（m3）→ false・スロットは触らない');
+  assert(p.app.call('showClassChangeBlockedInSheet', sh, 'm3', 'A') === false && sh.slot.hidden === true && sh.body.textContent === '', 'S8 待機者（m3）→ false・スロットは触らない');
   assert(p.app.call('showClassChangeBlockedInSheet', sh, 'nope', 'A') === false, 'S9 そのクラスに居ない会員 → false');
   assert(p.app.call('showClassChangeBlockedInSheet', null, 'm1', 'A') === false, 'S10 シートが無い → false（例外を出さない）');
   // スロットの器
   const slotHtml = app.call('buildClassChangeBlockedSlotHtml');
-  assert(/role="alert"/.test(slotHtml) && / hidden /.test(slotHtml), 'S11 スロットは role="alert"・初期は hidden（押す前に danger を出さない）');
-  assert(slotHtml.indexOf('background:#fdecea') > 0 && slotHtml.indexOf('color:#a50e0e') > 0 && slotHtml.indexOf('border:1px solid #d93025') > 0, 'S12 danger 面色（STYLE-GUIDE §1 の登録値・新色なし）');
+  assert(/role="alert"/.test(slotHtml) && /aria-live="assertive"/.test(slotHtml) && / hidden>/.test(slotHtml), 'S11 スロットは role="alert"・aria-live・初期は hidden（押す前に danger を出さない）');
+  assert(/class="cls-chg-blocked bulk-err"/.test(slotHtml), 'S12 色・フォント・枠は既存クラス .bulk-err（STYLE-GUIDE §2.2）');
+  const inl = (slotHtml.match(/style="[^"]*"/g) || []).join(' ');
+  assert(!/color|background|border|font/.test(inl), 'S12a インライン style に 色・背景・枠・フォント の指定が無い（レイアウトのみ・実際: ' + inl + '）');
+  assert(/<strong class="cls-chg-blocked-head"[^>]*>⚠ クラスを変更できません<\/strong>/.test(slotHtml) && /<span class="cls-chg-blocked-body"[^>]*><\/span>/.test(slotHtml), 'S12b 見出し語「⚠ クラスを変更できません」を添える（色だけに意味を載せない）・本文は空で始まる');
+  assert(slotHtml.indexOf('bulk-err-head') < 0 && slotHtml.indexOf('bulk-err-body') < 0, 'S12d .bulk-err-head / .bulk-err-body は使わない（#887 の pin を痩せさせない）');
+  assert(/\.bulk-err\{[^}]*background:#fdecea;color:#a50e0e;border:1px solid #d93025\}/.test(RAW) && /\.bulk-err\[hidden\]\{display:none\}/.test(RAW), 'S12c 流用先の CSS（danger 面色・hidden）が実在する');
   // 2 つのシートとも「スロットを持ち、閉じる前に判定する」
   assert(RAW.split('html+=buildClassChangeBlockedSlotHtml();').length - 1 === 2, 'S13 スロットは 2 つのシート（名簿から受付／⋯ 編集）の両方にある');
   assert(RAW.indexOf('if(showClassChangeBlockedInSheet(modal,memberId,currentCls))return; closeSheet(); handlePastParticipantClassAdd(memberId,c);') > 0, 'S14 「名簿から受付」のシートは、閉じる前に判定して止める');

@@ -77,7 +77,7 @@ async function run(browser, scenario, via) {
     sheetSel = '#pp-dense-sheet'; btnSel = '.pp-sheet-change';
   }
   await pg.waitForSelector(sheetSel + ' ' + btnSel);
-  const slotBefore = await pg.evaluate((s) => { var e = document.querySelector(s + ' .cls-chg-blocked'); return e ? { hidden: e.hidden, text: e.innerText } : null; }, sheetSel);
+  const slotBefore = await pg.evaluate((s) => { var e = document.querySelector(s + ' .cls-chg-blocked'); var b = e ? e.querySelector('.cls-chg-blocked-body') : null; return e ? { hidden: e.hidden, shown: getComputedStyle(e).display !== 'none', text: b ? b.textContent : null } : null; }, sheetSel);
   await pg.click(sheetSel + ' ' + btnSel);
   await pg.waitForTimeout(300);
   // 押した直後の画面: シートが残っているか／シート内スロット／アプリ内モーダル
@@ -135,7 +135,7 @@ async function run(browser, scenario, via) {
 
   console.log('【A. 勝敗結果がある人（いまの組み合わせには居ない）・「名簿から受付」のシート】');
   let r = await run(browser, 'has_results', 'pp');
-  ok(r.slotBefore && r.slotBefore.hidden === true && r.slotBefore.text === '', 'A1 シートを開いた時点では、理由の欄は空で非表示（押す前に赤を出さない）');
+  ok(r.slotBefore && r.slotBefore.hidden === true && r.slotBefore.shown === false && r.slotBefore.text === '', 'A1 シートを開いた時点では、理由の欄は空で非表示（押す前に赤を出さない）');
   ok(r.view.sheetOpen && !r.view.modalShown, 'A2 押すとシートは開いたまま・別のダイアログは出ない（「変更しますか?」も出ない）');
   ok(slotText(r).indexOf('⚠ クラスを変更できません') === 0, 'A3 シートの中に見出し「⚠ クラスを変更できません」が出る');
   ok(slotText(r).indexOf(r.t.name + 'さんには Aクラス で1試合分の勝敗結果があるため、クラスを変更できません。') >= 0, 'A4 理由に 氏名・元クラス・試合数 が入る');
@@ -156,7 +156,7 @@ async function run(browser, scenario, via) {
 
   console.log('【E. 参加者カードの「⋯ 編集」シート（もう 1 つの入口）】');
   r = await run(browser, 'has_results', 'pes');
-  ok(r.slotBefore && r.slotBefore.hidden === true, 'E1 シートを開いた時点では理由の欄は非表示');
+  ok(r.slotBefore && r.slotBefore.hidden === true && r.slotBefore.shown === false, 'E1 シートを開いた時点では理由の欄は非表示');
   ok(r.view.sheetOpen && !r.view.modalShown, 'E2 押すとシートは開いたまま・別のダイアログは出ない');
   ok(slotText(r).indexOf('⚠ クラスを変更できません') === 0 && slotText(r).indexOf('1試合分の勝敗結果') >= 0, 'E3 シートの中に見出しと理由が出る');
   ok(r.view.slot && r.view.slot.inView && r.view.slot.onTop, 'E4 理由は画面内に収まり、隠れていない');
