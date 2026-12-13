@@ -3336,6 +3336,43 @@ function addPlayerFromMaster(memberId,cls,master,state){
   return {success:true,player:player};
 }
 
+// CLASS-CHANGE-AFTER-RESULT-001 (#993): クラス変更を止めるべき理由を返す純粋関数（止めないときは null）。
+//   対局に関わった参加者を別クラスへ移すと、元クラスの state.pairings / state.results に「そのクラスに居ない id」が残り、
+//   対局管理の描画（renderTournament）と回戦の確定が例外で止まる。参加者の削除（removePlayer）が同じ理由で持っている
+//   2 つのガードと同じ条件で止める（元クラスから見れば、クラス変更は削除と同じ）。
+//     in_pairing  : 現在の組み合わせに入っている
+//     has_results : 確定済みの回戦に対局がある（count=試合数）
+//   まだどの対局にも入っていない参加者（部分開始の待機者・開始前のクラス）は null＝従来どおり変更できる。
+function classChangeBlockReason(playerId,oldCls,state){
+  if(!state||typeof playerId!=='string'||playerId==='')return null;
+  var ps=(state.pairings&&Array.isArray(state.pairings[oldCls]))?state.pairings[oldCls]:[];
+  for(var i=0;i<ps.length;i++){
+    var pm=ps[i];
+    if(pm&&(pm.p1===playerId||pm.p2===playerId))return {kind:'in_pairing',count:0};
+  }
+  var rs=(state.results&&Array.isArray(state.results[oldCls]))?state.results[oldCls]:[];
+  var n=0;
+  for(var r=0;r<rs.length;r++){
+    var round=Array.isArray(rs[r])?rs[r]:[];
+    for(var m=0;m<round.length;m++){
+      var rm=round[m];
+      if(rm&&(rm.p1===playerId||rm.p2===playerId))n++;
+    }
+  }
+  if(n>0)return {kind:'has_results',count:n};
+  return null;
+}
+// CLASS-CHANGE-AFTER-RESULT-001 (#993): 止めた理由の文言（STYLE-GUIDE §3 N5＝止めた理由＋次の行動を1つ）。
+function buildClassChangeBlockedMessage(memberName,oldCls,reason){
+  var who=String(memberName||'')+'さん';
+  if(reason&&reason.kind==='in_pairing'){
+    return who+'は '+oldCls+'クラス の現在の組み合わせに入っているため、クラスを変更できません。\n\n'
+      +'別の人に差し替えるときは、対局管理でその対局の「変更」を押してください。';
+  }
+  return who+'には '+oldCls+'クラス で'+((reason&&reason.count)||0)+'試合分の勝敗結果があるため、クラスを変更できません。\n\n'
+    +'クラスを変えてやり直すときは、先に「大会進行データをリセット」を実行してください（参加者一覧は残ります）。';
+}
+
 // A-4.3 §3.1: 既登録 player のクラスを変更する純粋関数。
 // state.players[oldCls] から削除し、state.players[newCls] に同 id で再追加。
 // マスタの last_class も即時更新する（addPlayerFromMaster とは責務が分かれる）。
@@ -3362,6 +3399,9 @@ function changePlayerClass(memberId,newCls,master,state,opts){
   }
   if(!target)return {success:false,error:'not_found'};
   if(oldCls===newCls)return {success:false,error:'same_class'};
+  // CLASS-CHANGE-AFTER-RESULT-001 (#993): 対局に関わった参加者は動かさない（何も変更せずに理由を返す）。
+  var _blk=classChangeBlockReason(target.id,oldCls,state);
+  if(_blk)return {success:false,error:(_blk.kind==='in_pairing'?'in_current_pairing':'has_results'),pastMatches:_blk.count,oldCls:oldCls};
   state.players[oldCls].splice(oldIdx,1);
   target.cls=newCls;
   // A-5.1 §11.8: クラス移動先で新規 entry_no を採番。
@@ -4181,11 +4221,12 @@ function handlePastParticipantClassAdd(memberId,cls){
   // CLASS-VARIABLE-001 (CV-1 Codex P1): A/B 固定をやめ全クラス横断で現登録クラスを判定（C 在籍も検知）。A/B のみなら従来同一。
   //   C 在籍者が別クラスボタンを押すと別クラス登録済み扱い→変更 confirm。クラス変更は CLASS-VARIABLE-002 (#768) で全クラス受理。
   var existingCls=null;
+  var existingPid='';   // CLASS-CHANGE-AFTER-RESULT-001 (#993): 変更可否の判定に使う player id
   var existClasses=Object.keys(state.players);
   for(var eci=0;eci<existClasses.length;eci++){
     var eArr=state.players[existClasses[eci]]||[];
     for(var epi=0;epi<eArr.length;epi++){
-      if(eArr[epi]&&eArr[epi].member_id===memberId){existingCls=existClasses[eci];break;}
+      if(eArr[epi]&&eArr[epi].member_id===memberId){existingCls=existClasses[eci];existingPid=eArr[epi].id;break;}
     }
     if(existingCls)break;
   }
@@ -4197,6 +4238,15 @@ function handlePastParticipantClassAdd(memberId,cls){
   }
   // ケース 2: 別クラス登録済（変更 confirm）
   if(existingCls&&existingCls!==cls){
+    // CLASS-CHANGE-AFTER-RESULT-001 (#993): 対局に関わった参加者は、確認を出す前に理由を示して止める。
+    //   #reg-msg に履歴を残し（showMsg）、全画面の名簿ピッカー中でも読めるようアプリ内モーダルでも出す（appAlert）。
+    var _chgBlk=classChangeBlockReason(existingPid,existingCls,state);
+    if(_chgBlk){
+      var _chgBlkMsg=buildClassChangeBlockedMessage(memberName,existingCls,_chgBlk);
+      showMsg(_chgBlkMsg,'err');
+      appAlert(_chgBlkMsg);
+      return;
+    }
     // IN-APP-MODAL-001 (#606): native confirm→appConfirm（挙動同値=OK続行/取消中断）。変更操作ゆえ danger 無し(Enter=OK 維持)。
     //   async 化に伴い appConfirm の後に return を足し、モーダル表示中にケース1（追加）へ落ちないようにする。
     appConfirm(memberName+'さんは現在 '+existingCls+'クラス に登録されています。\n'+cls+'クラス に変更しますか?',function(_ok2){
@@ -12017,8 +12067,10 @@ function renderTournament(cls){
     for(var m=0;m<state.results[cls][r].length;m++){
       var match=state.results[cls][r][m];
       if(match.winner){
-        played[match.p1].push(match.p2);
-        played[match.p2].push(match.p1);
+        // CLASS-CHANGE-AFTER-RESULT-001 (#993): 結果に「このクラスに居ない id」が残っていても描画を止めない
+        //   （generatePairing の同型ガードと揃える。既に壊れた保存データでも対局管理を開けるようにする保険）。
+        if(played[match.p1])played[match.p1].push(match.p2);
+        if(played[match.p2])played[match.p2].push(match.p1);
       }
     }
   }
