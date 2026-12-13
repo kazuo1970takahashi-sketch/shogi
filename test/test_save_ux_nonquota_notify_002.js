@@ -102,8 +102,6 @@ function loadEnv(path){
        loadBranchMaster:loadBranchMaster,
        addPlayer:addPlayer,
        syncBranchMasterOnSave:syncBranchMasterOnSave,
-       bindMigrationModalEvents:bindMigrationModalEvents,
-       mergeTournamentParticipantsIntoMaster:mergeTournamentParticipantsIntoMaster,
        _branchMasterKey:BRANCH_MASTER_KEY,
        _getState:function(){ return state; },
        _setState:function(s){ state=s; },
@@ -162,31 +160,9 @@ function migrationTournamentText(){
   });
 }
 
-// ============================================================
-// A. マイグレ統合 保存失敗時のステータス文言（P2-A）
-// ============================================================
-function runMigration(text){
-  var d=env._ctx.document;
-  d.getElementById('mig-cancel');
-  var runBtn=d.getElementById('mig-run');
-  var area=d.getElementById('mig-paste-area');
-  var status=d.getElementById('mig-status');
-  area.value=text;
-  status.textContent='';
-  env.bindMigrationModalEvents();
-  runBtn._fire('click');
-  return status.textContent;
-}
-
-env._reset(); env._clearWarn(); clearStorage(); setMaster(masterWith('')); failSetItem('SecurityError');
-const aFail = runMigration(migrationTournamentText());
-assert(aFail.indexOf('マスタをエクスポート')<0, 'A1 統合保存失敗時は「マスタをエクスポート」を復旧策として案内しない(P2-A 誤誘導除去)');
-assert(aFail.indexOf('保存されません')>=0 || aFail.indexOf('保存されていない')>=0 || aFail.indexOf('保存できません')>=0, 'A2 統合保存失敗時は「保存されていない」ことを明示');
-assert(aFail.indexOf('統合前')>=0 || aFail.indexOf('変更前')>=0 || aFail.indexOf('変更されていません')>=0, 'A3 マスタが統合前(変更前)のままであることを明示');
-
-env._reset(); env._clearWarn(); clearStorage(); setMaster(masterWith('')); okSetItem();
-const aOk = runMigration(migrationTournamentText());
-assert(aOk.indexOf('大会を読込')>=0 && aOk.indexOf('新規追加')>=0, 'A4 統合保存成功時は従来どおり読込サマリを出す(非回帰)');
+// A（A1〜A4・P2-A マイグレ統合の保存失敗文言）: 移行ウィザード（bindMigrationModalEvents ほか）は DEAD-CODE-798-S2 で撤去
+//   （ボタンが無く UI から到達不能だった）。誤誘導しうる経路そのものが無くなった。
+assert(extractScripts(process.argv[2]).indexOf('function bindMigrationModalEvents(')<0, 'A1 移行ウィザードは撤去済み（P2-A の誤誘導経路が存在しない）');
 
 // ============================================================
 // B1. addPlayer yomi バックフィル（サジェスト由来）保存失敗の握り潰し是正（P2-B 5116）

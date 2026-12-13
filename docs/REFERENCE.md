@@ -72,7 +72,7 @@
 - `startTournamentForClass(cls)` — **正規の開始導線**（対局管理タブ `startBtnClass_{cls}`）。そのクラスだけ開始。
 - `validateStartableClass(cls)` — 開始可否（2名以上・偶数）。シグネチャ/条件は**不変**（部分開始用に流用しない）。
 - `isClassStarted(cls)` — そのクラスで1局目運用を開始したかの述語（全員開始・部分開始の双方で true）。
-- `startTournament()` — UI からは呼ばない **legacy/deprecated**（削除しない）。
+- ~~`startTournament()`~~ — 旧 一括開始。DEAD-CODE-798-S2（#798）で撤去済み（UI から到達不能だった）。開始は `startTournamentForClass(cls)` のみ。
 - 設計 = `docs/specs/20260617_start_ux_consolidate_001_design.md`。
 
 ### 4.2 1局目部分手合い（FRP: First Round Partial / 未割当者から選択して append）

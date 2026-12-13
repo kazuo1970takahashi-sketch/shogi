@@ -220,8 +220,8 @@ function goNavBody(){
   // 文言明確化：「全員で1局目を開始」
   assert(HTML.indexOf('全員で1局目を開始')>=0, 'SRC30 対局管理タブの開始ボタン文言を「○○全員で1局目を開始」に明確化（§7）');
 
-  // startTournament は削除せず legacy として残す（UI からは bind しない＝SRC5 で担保済み）
-  assert(HTML.indexOf('function startTournament(')>=0, 'SRC31 startTournament は削除せず legacy/deprecated helper として残置（設計 §6）');
+  // 設計 §6 / §14 が「後続PRで棚卸し」としていた legacy startTournament は DEAD-CODE-798-S2 で撤去した（#798）。
+  assert(HTML.indexOf('function startTournament(')<0, 'SRC31 legacy startTournament は撤去済み（DEAD-CODE-798-S2）');
 
   // 18. validateStartableClass の判定（2名以上・偶数）が維持（シグネチャ・ガード不変）
   const vsc = /function validateStartableClass\(classInfo,playersForClass\)\{[\s\S]*?\n\}/.exec(HTML);
@@ -244,7 +244,7 @@ function goNavBody(){
   assert(rm.regClassStartBtnId==='undefined', 'RT6 regClassStartBtnId は undefined（撤去・要件12）');
 
   assert(kp.goToTournamentFromReg==='function', 'RT7 goToTournamentFromReg は function（ナビ導線・要件2）');
-  assert(kp.startTournament==='function', 'RT8 startTournament は function（legacy 温存・設計 §6）');
+  assert(kp.startTournament==='undefined', 'RT8 startTournament は undefined（legacy を DEAD-CODE-798-S2 で撤去）');
   assert(kp.startTournamentForClass==='function', 'RT9 startTournamentForClass は function（正規開始導線・要件15）');
   assert(kp.validateStartableClass==='function', 'RT10 validateStartableClass は function（保持・要件18）');
   assert(kp.generatePairing==='function', 'RT11 generatePairing は function（保持）');

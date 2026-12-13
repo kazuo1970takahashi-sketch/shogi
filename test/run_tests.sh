@@ -49,7 +49,7 @@ with open('/tmp/check.js','w') as f: f.write(''.join(scripts))
 for fn in escapeHtml getName getFee calcTotal getWins pairHasRematch \
           getDuplicatePlayersInPairings normalizeState save load showTab \
           showMsg renderRegList makePlayerRow updateField addPlayer removePlayer \
-          bulkEditNames editPlayer startTournament generatePairing setWinner \
+          bulkEditNames editPlayer startTournamentForClass generatePairing setWinner \
           changePairing submitRound renderTournament editPastResult calcFinal \
           renderResults saveData loadData printResults getTopPlayers \
           downloadReport resetAll; do
@@ -108,9 +108,11 @@ grep -q "同じ名前の参加者がいます" "$TARGET" && ok "addPlayer: 同�
 grep -q "が重複しています" "$TARGET" && ok "bulkEditNames: 重複チェックあり" || ng "bulkEditNames: 重複チェックなし"
 
 # 2-4. 大会開始の検証
-grep -q "参加者が少なすぎます" "$TARGET" && ok "startTournament: 人数チェックあり" || ng "人数チェックなし"
-grep -q "Aクラスが奇数です" "$TARGET" && ok "startTournament: 奇数チェックあり" || ng "奇数チェックなし"
-grep -q "進行中の大会データがあります" "$TARGET" && ok "startTournament: 再開始確認あり" || ng "再開始確認なし"
+# DEAD-CODE-798-S2: 旧 一括開始 startTournament（UI から到達不能だった）を撤去した。開始はクラス別の
+#   startTournamentForClass → validateStartableClass に一本化されているので、検証の文言もそちらを見る。
+grep -q "は参加者が1名のため開始できません" "$TARGET" && ok "クラス別開始: 人数チェックあり" || ng "人数チェックなし"
+grep -q "が奇数です。運営者を追加してください" "$TARGET" && ok "クラス別開始: 奇数チェックあり" || ng "奇数チェックなし"
+grep -q "はすでに開始されています" "$TARGET" && ok "クラス別開始: 開始済みクラスの再開始拒否あり" || ng "開始済みクラスの再開始拒否なし"
 
 # 2-5. submitRoundの4チェック
 # FIRSTROUND-ODD-001: 旧「未割当拒否」(1回戦の全員割当必須)は廃止。#272 の Codex P1 で
@@ -175,20 +177,11 @@ grep -q "localStorage.setItem('shogi_v3'" "$TARGET" && ng "B1: 旧キー shogi_v
 grep -q "対戦成績をPDF出力<" "$TARGET" && ng "B2: 古いボタン文言 PDF出力 残存" || ok "B2: ボタン文言が新しい"
 
 # B3. 進行中ダイアログ順序(過去バグ)
-# ROUND-CLASS-START-004b (Codex Should Fix S2): startTournament の total fast-path は
-#   collectStartCandidates 内の total-too-few 判定に集約されたため、startTournament 本体に
-#   「参加者が少なすぎます」literal が存在しない。代わりに collectStartCandidates 内で
-#   「参加者が少なすぎます」が宣言され、startTournament は hasOngoing confirm より先に
-#   collectStartCandidates() を呼ぶことで論理的な順序を維持している。
-#   B3 の意図（人数チェックが再開始確認より先に走る）は startTournament 内部で
-#   collectStartCandidates 呼出が hasOngoing confirm より「後」にあるかではなく、現在の
-#   atomic wrapper では: state.started===true guard → hasOngoing confirm → collectStartCandidates
-#   の順となり、人数チェック (total-too-few) は collectStartCandidates 内部で最優先判定される。
-#   そのため B3 オリジナルの literal 順序チェックは仕様変更で意味を失った。
-#   ここでは collectStartCandidates が呼ばれていること + total-too-few message が file 内にあること
-#   で代替確認する。
-grep -q "collectStartCandidates(state.classes" "$TARGET" && ok "B3: startTournament が collectStartCandidates を呼ぶ（人数チェック含む atomic validate）" || ng "B3: collectStartCandidates 呼出なし"
-grep -q "参加者が少なすぎます" "$TARGET" && ok "B3: total-too-few message が file 内に存在（collectStartCandidates 内）" || ng "B3: 人数チェック message が消失"
+# DEAD-CODE-798-S2: 旧 一括開始 startTournament / collectStartCandidates は撤去した（UI から到達不能だった）。
+#   B3 の意図（開始前に人数・奇数の検証が必ず走る）は、現行のクラス別開始が
+#   collectStartCandidateForClass を通ることで確認する。
+grep -q "collectStartCandidateForClass(classId,state.classes,state.players)" "$TARGET" && ok "B3: startTournamentForClass が collectStartCandidateForClass を呼ぶ（開始前の検証）" || ng "B3: collectStartCandidateForClass 呼出なし"
+grep -q "function startTournament(" "$TARGET" && ng "B3: 旧 一括開始 startTournament が残っている" || ok "B3: 旧 一括開始 startTournament は撤去済み"
 
 # B4. changePairing ドロップダウン未エスケープ(過去バグ)
 grep -nE "opts.?\+='<option" "$TARGET" | grep -v "escapeHtml" | head -1 > /tmp/b4

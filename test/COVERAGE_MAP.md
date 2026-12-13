@@ -81,3 +81,9 @@ DOM への `addEventListener` 結線（build-bind-coordinator の bind 層）で
 リファクタで関数の**出力を変えてはいけない**領域は、まず本ゴールデンマスターに代表入力を追加して固定してから着手する。
 高リスク（`normalizeState` / `addPlayer` / `generatePairing`）に触れる前は characterization を拡充する。
 Phase B 第1スライス候補 = `normalizeReport*`（被覆厚・純ヘルパー・挙動完全同値）。
+
+---
+
+### 追記（DEAD-CODE-798-S2・2026-12-12）
+
+この表にある `mergeTournamentParticipantsIntoMaster`（移行ウィザード）と `buildPastParticipantsPanelHtml`（旧 過去参加者パネル）は、UI から到達不能だったため関数ごと撤去した（Issue #798）。対応するテスト（`test_char_branch_master_sync_001.js` の M 系・`test_char_past_participants_001.js` の PB 系・GOLDEN の該当 8 ケース）も同時に外した。上の表は Phase A 時点の記録として残す。

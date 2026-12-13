@@ -427,10 +427,10 @@ function fnBody(name){
 // S. 既存挙動不変の回帰（構造ガード）：一括開始 / submitRound 確定条件（FIRSTROUND-ODD-001 で統一） / 部分開始の非流用
 // ============================================================
 {
-  // 受付一括開始 #startBtn 系（legacy startTournament）は無変更で残る・部分開始を混ぜていない
-  const stb = fnBody('startTournament');
-  assert(stb.indexOf('collectStartCandidates')>=0 && stb.indexOf('applyStartForCandidates')>=0, 'S1 startTournament の一括開始ロジック（collect/apply）が無変更で残る');
-  assert(stb.indexOf('startClassPartial')<0 && stb.indexOf('startBtnPartial')<0, 'S2 一括開始フローに部分開始を混入していない');
+  // DEAD-CODE-798-S2: legacy startTournament は撤去した（UI から到達不能だった）。全員開始の現行経路＝startTournamentForClass で同じ性質を見る。
+  const stb = fnBody('startTournamentForClass');
+  assert(stb.indexOf('collectStartCandidateForClass')>=0 && stb.indexOf('applyStartForCandidates')>=0, 'S1 startTournamentForClass の全員開始ロジック（collect/apply）が残る');
+  assert(stb.indexOf('startClassPartial')<0 && stb.indexOf('startBtnPartial')<0, 'S2 全員開始フローに部分開始を混入していない');
   // FIRSTROUND-ODD-001: 旧 S4 は「missing チェックが残る（緩和していない）」の番人だった
   //   （#272 Codex P1 による意図的ロック）。同じ Codex の 2026-08-09 再評価（1回戦だけ別の
   //   状態機械になっているのが誤り）を受けて解除し、逆向きの番人（再導入の禁止）に反転した。

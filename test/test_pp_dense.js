@@ -72,7 +72,6 @@ function loadEnv(){
        handlePpDenseTap:handlePpDenseTap,
        openPpDenseActionSheet:openPpDenseActionSheet,
        renderPastParticipantsPanel:renderPastParticipantsPanel,
-       buildPastParticipantsPanelHtml:buildPastParticipantsPanelHtml,
        BRANCH_MASTER_KEY:BRANCH_MASTER_KEY,
        _get:function(){return state;},
        _setDenseCls:function(v){_ppDenseCls=v;}
@@ -179,9 +178,8 @@ et2._setDenseCls('B');
 et2.handlePpDenseTap('m-a2');
 assert((et2._get().players.B||[]).length===1&&(et2._get().players.B||[])[0].name==='安藤架空', 'T7 モードB では B クラスへ受付');
 
-// G: 旧ビルダー温存（回帰資産）
-const gOld=eb.buildPastParticipantsPanelHtml(JSON.parse(FIX),'','all',null);
-assert(gOld.indexOf('pp-list-box')>=0&&gOld.indexOf('pp-add-btn')>=0, 'G1 旧ビルダーは無改変で温存（GOLDEN 資産）');
+// G: 旧ビルダーは撤去済み・描画先は dense ビルダー
+assert(RAW.indexOf('function buildPastParticipantsPanelHtml(')<0, 'G1 旧ビルダーは撤去済み（DEAD-CODE-798-S2）');
 assert(RAW.indexOf('buildPpDenseListHtml(master,filter')>=0, 'G2 renderPastParticipantsPanel の描画先は dense ビルダー');
 
 console.log('\n  PP-DENSE テスト: PASS '+pass+'件 / FAIL '+fail+'件');

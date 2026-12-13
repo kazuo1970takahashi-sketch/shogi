@@ -53,7 +53,6 @@ function loadEnv(){
     `${js};
      return {
        updateBranchMasterFromTournament:updateBranchMasterFromTournament,
-       mergeTournamentParticipantsIntoMaster:mergeTournamentParticipantsIntoMaster,
        findMemberCandidates:findMemberCandidates,
        normalizeYomi:normalizeYomi,
        _setState:function(s){ state=s; }
@@ -162,50 +161,7 @@ function mkMaster(){
   assert(byId(master,'m-001').yomi==='かくいちろう', 'U5-3 既存・yomi 非空 → 上書きしない');
 })();
 
-// =====================================================================
-// mergeTournamentParticipantsIntoMaster（過去バックアップ → 一括統合）
-// =====================================================================
-
-// ---- M0: 空入力 → 全0サマリ ----
-(function(){
-  var master = mkMaster();
-  var s = env.mergeTournamentParticipantsIntoMaster([], master);
-  assert(s.tournaments===0 && s.added===0 && s.matched===0 && s.skipped===0, 'M0-1 空 tournaments → {0,0,0,0}');
-})();
-
-// ---- M1: raw 不在エントリ → skipped ----
-(function(){
-  var master = mkMaster();
-  var s = env.mergeTournamentParticipantsIntoMaster([{filename:'x.json'}], master);
-  assert(s.skipped===1 && s.added===0 && s.matched===0, 'M1-1 raw 不在 → skipped=1');
-})();
-
-// ---- M2: 新規参加者 → added ----
-(function(){
-  var master = mkMaster();
-  var t = [{filename:'a.json',raw:{players:{A:[{id:'b1',name:'架空全新',cls:'A'}],B:[]},report:{date:'2026-06-14',title:'架空バックアップ'}}}];
-  var s = env.mergeTournamentParticipantsIntoMaster(t, master);
-  assert(s.added===1 && s.matched===0, 'M2-1 未知の参加者 → added=1');
-  assert(master.members.length===5, 'M2-2 master.members が1件増える');
-})();
-
-// ---- M3: 既存同名（候補1件）→ matched ----
-(function(){
-  var master = mkMaster();
-  var t = [{filename:'b.json',raw:{players:{A:[{id:'b2',name:'架空一郎',cls:'A'}],B:[]},report:{date:'2026-06-14',title:'架空バックアップ'}}}];
-  var s = env.mergeTournamentParticipantsIntoMaster(t, master);
-  assert(s.matched===1 && s.added===0, 'M3-1 既存と同名1件 → matched=1（新規作成しない）');
-  assert(master.members.length===4, 'M3-2 member 数は不変');
-})();
-
-// ---- M4: 同名複数候補 → 新規作成（update 側のスキップと挙動が異なる）----
-(function(){
-  var master = mkMaster();
-  var t = [{filename:'c.json',raw:{players:{A:[{id:'b3',name:'架空同名',cls:'A'}],B:[]},report:{date:'2026-06-14',title:'架空バックアップ'}}}];
-  var s = env.mergeTournamentParticipantsIntoMaster(t, master);
-  assert(s.added===1 && s.matched===0, 'M4-1 merge は同名複数候補を新規作成（added=1）＝update のスキップと対照的');
-  assert(master.members.length===5, 'M4-2 master.members が1件増える');
-})();
+// M0〜M4（mergeTournamentParticipantsIntoMaster）: DEAD-CODE-798-S2 で関数ごと撤去（移行ウィザードが UI から到達不能だった）。
 
 console.log('  支部マスタ同期 characterization テスト: PASS '+pass+'件 / FAIL '+fail+'件');
 process.exit(fail ? 1 : 0);

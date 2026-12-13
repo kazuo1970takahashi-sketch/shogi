@@ -364,7 +364,7 @@ assert(mm.members[0].member==='other'&&mm.members[0].grade==='josei'&&mm.members
 const mm2={schema_version:1,members:[{id:'m-x',name:'架空太郎',yomi:'かくう',member:'other',grade:'josei',city:'三島市',tournament_ids:[]}]};
 const mres2=sEnv.mergeCloudMembersIntoMaster(mm2,[{member_id:'m-x',name:'架空太郎',yomi:'かくう',member_kind:null,grade:null,city:null}],{});
 assert(mm2.members[0].member==='other'&&mm2.members[0].grade==='josei'&&mm2.members[0].city==='三島市'&&mres2.updated===0, 'S4 NULL（未設定の旧行）はローカルを壊さない');
-assert(RAW.indexOf('id="masterMigrateBtn"')<0&&RAW.indexOf('function openMigrationWizard')>=0, 'S5 統合＝UI撤去・関数は温存（回帰資産）');
+assert(RAW.indexOf('id="masterMigrateBtn"')<0&&RAW.indexOf('function openMigrationWizard')<0, 'S5 統合＝UI も関数も撤去済み（DEAD-CODE-798-S2）');
 assert(RAW.indexOf('id="masterBulkPushBtn"')>=0, 'S6 一括送信ボタンが details 内に存在');
 const bmeS=RAW.slice(RAW.indexOf('function bindMasterTabEvents'),RAW.indexOf('function bindMasterTabEvents')+12000);
 assert(bmeS.indexOf('masterBulkPushBtn')>=0&&bmeS.indexOf('上書きされます')>=0, 'S7 一括送信は confirm（クラウド上書きの明示）付きで bind');

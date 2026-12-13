@@ -75,7 +75,6 @@ function loadEnv(){
        isPpFullscreenOpen:isPpFullscreenOpen,
        bindPastParticipantsToggle:bindPastParticipantsToggle,
        renderPastParticipantsPanel:renderPastParticipantsPanel,
-       buildPastParticipantsPanelHtml:buildPastParticipantsPanelHtml,
        _buildPpControlsHtml:_buildPpControlsHtml,
        BRANCH_MASTER_KEY:BRANCH_MASTER_KEY
      };`
@@ -124,8 +123,7 @@ const controls=env._buildPpControlsHtml('',
  'all',null);
 assert(controls.indexOf('class="pp-controls"')===controls.indexOf('<div class="pp-controls"')+5&&controls.indexOf('<div class="pp-controls">')===0, 'C1 コントロール群は .pp-controls で包まれる');
 env._ctx.localStorage.setItem(env.BRANCH_MASTER_KEY,FIX_MASTER);
-const panelHtml=env.buildPastParticipantsPanelHtml(JSON.parse(FIX_MASTER),'','all',null);
-assert(panelHtml.indexOf('class="pp-list-box"')>=0&&panelHtml.indexOf('max-height:280px')>=0, 'C2 一覧箱に .pp-list-box 付与（通常フローの inline 280px は維持）');
+// C2: .pp-list-box を出していた旧ビルダー buildPastParticipantsPanelHtml は DEAD-CODE-798-S2 で撤去（現行の dense ビルダーは内側スクロール箱を持たない）。
 assert(/#pp-fullscreen \.pp-list-box\{[^}]*max-height:none!important/.test(RAW), 'C3 scoped CSS が全画面時のみ内側スクロールを解除');
 // PP-DENSE-MODE-001 (S2): sticky は「追加先モードバー」へ移行（検索/50音は 🔍 details 内へ格納）。
 assert(/#pp-fullscreen \.pp-mode-bar\{[^}]*position:sticky/.test(RAW), 'C4 scoped CSS で追加先モードバーがヘッダ直下に sticky');

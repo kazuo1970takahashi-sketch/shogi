@@ -72,7 +72,6 @@ function loadEnv(){
        normalizeState:normalizeState,
        listClassIdsForMasterSync:listClassIdsForMasterSync,
        updateBranchMasterFromTournament:updateBranchMasterFromTournament,
-       mergeTournamentParticipantsIntoMaster:mergeTournamentParticipantsIntoMaster
      };`
   );
   const api = fn(
@@ -182,58 +181,10 @@ function memberById(master,id){ for(var i=0;i<master.members.length;i++){ if(mas
   assert(m2&&m2.last_class===null,'LASTCLS-STALE-3 同期: 過去日の A 同期は最新の last_class(null) を潰さない（最新出席時のみ上書き）');
   assert(m2&&m2.last_attended==='2026-12-01','LASTCLS-STALE-4 同期: 過去日同期では last_attended も不変（最新を保持）');
 
-  // 統合: 既存 member(last_class='B') を C の大会で最新統合 → null へクリア（C→null 不変条件）
-  var env3=loadEnv();
-  var master3={version:2,members:[{
-    id:'m_stale_merge',name:'架空シー統合済',yomi:'',last_class:'B',
-    last_attended:'2026-01-01',first_attended:'2026-01-01',attendance_count:1,
-    tournament_ids:['t_old_b'],deleted:false,deleted_at:null,note:'',member:'member',grade:'ippan',city:''
-  }]};
-  var raw3={rounds:4,started:true,
-    classes:[{id:'C',name:'Cクラス',started:true}],
-    players:{C:[{id:'c1',name:'架空シー統合済',cls:'C',member:'member',grade:'ippan',entry_no:1,member_id:'m_stale_merge'}]},
-    pairings:{},results:{},tournament_id:'t_merge_c_latest',tournament_date:'2026-06-21',report:{date:'2026年6月21日'}};
-  env3.mergeTournamentParticipantsIntoMaster([{raw:raw3,filename:'20260621_merge.json'}],master3);
-  var m3=memberById(master3,'m_stale_merge');
-  assert(m3&&m3.last_class==='C','LASTCLS-STALE-5 統合: C の最新統合で既存 member の stale last_class("B") が "C" に是正される（#768）');
+  // 統合（LASTCLS-STALE-5）: mergeTournamentParticipantsIntoMaster は DEAD-CODE-798-S2 で撤去（移行ウィザードごと UI から到達不能だった）。
 }
 
-// ============================================================
-// MERGE. mergeTournamentParticipantsIntoMaster: 過去大会統合で A+B+C → 3 名（C 反映）。
-// ============================================================
-{
-  var env=loadEnv();
-  var raw={rounds:4,started:true,
-    classes:[{id:'A',name:'Aクラス',started:true},{id:'B',name:'Bクラス',started:true},{id:'C',name:'Cクラス',started:true}],
-    players:{
-      A:[{id:'a1',name:'架空統合エー',cls:'A',member:'member',grade:'ippan',entry_no:1}],
-      B:[{id:'b1',name:'架空統合ビー',cls:'B',member:'member',grade:'ippan',entry_no:1}],
-      C:[{id:'c1',name:'架空統合シー',cls:'C',member:'member',grade:'ippan',entry_no:1}]
-    },
-    pairings:{},results:{},tournament_id:'t_merge_273',tournament_date:'2026-06-21',report:{date:'2026年6月21日'}};
-  var master={version:2,members:[]};
-  var summary=env.mergeTournamentParticipantsIntoMaster([{raw:raw,filename:'20260621_test.json'}],master);
-  assert(master.members.length===3,'MERGE-1 過去大会統合 A+B+C → 3 名（C 以降が統合に反映）');
-  assert(summary&&summary.added===3,'MERGE-2 summary.added===3（3 名すべて新規統合）');
-  // 全 member が当大会の tournament_id を持つ
-  var allHaveTid=master.members.every(function(m){return Array.isArray(m.tournament_ids)&&m.tournament_ids.indexOf('t_merge_273')>=0;});
-  assert(allHaveTid,'MERGE-3 統合した全 member が当大会 tournament_id を保持（C 含む）');
-}
-
-// ============================================================
-// MERGEAB. 過去大会統合で A/B のみは件数不変（C 以外を増やさない）。
-// ============================================================
-{
-  var env=loadEnv();
-  var raw={rounds:4,started:true,
-    classes:[{id:'A',name:'Aクラス',started:true},{id:'B',name:'Bクラス',started:true}],
-    players:{A:[{id:'a1',name:'架空統合A甲',cls:'A',member:'member',grade:'ippan',entry_no:1}],
-             B:[{id:'b1',name:'架空統合B甲',cls:'B',member:'member',grade:'ippan',entry_no:1}]},
-    pairings:{},results:{},tournament_id:'t_merge_ab',tournament_date:'2026-06-21',report:{date:'2026年6月21日'}};
-  var master={version:2,members:[]};
-  var summary=env.mergeTournamentParticipantsIntoMaster([{raw:raw,filename:'20260621_ab.json'}],master);
-  assert(master.members.length===2&&summary.added===2,'MERGEAB-1 A/B のみ統合は 2 名（件数不変）');
-}
+// MERGE / MERGEAB（過去大会統合）: mergeTournamentParticipantsIntoMaster は DEAD-CODE-798-S2 で撤去。同期側（updateBranchMasterFromTournament）の全クラス対応は上の節が見ている。
 
 // ============================================================
 // HELPER. listClassIdsForMasterSync の union/dedup/順序/空入力。
