@@ -17,7 +17,7 @@ ok(headerPos>=0&&sheetPos>headerPos,'A1 ヘッダとシートの並び（ヘッ�
 var HEAD=RAW.slice(headerPos,sheetPos);
 ok(HEAD.indexOf('id="openScoreboardBtn"')>=0&&HEAD.indexOf('id="saveBtn"')>=0&&HEAD.indexOf('id="headerMenuBtn"')>=0,'A2 常時＝星取表・名簿更新・☰ の3つ');
 ok(HEAD.indexOf('id="openGuideLink"')<0&&HEAD.indexOf('id="liveNavBtn"')<0&&HEAD.indexOf('id="backupBtn"')<0&&HEAD.indexOf('id="resetBtn"')<0&&HEAD.indexOf('id="resetProgressBtn"')<0,'A3 案内/配信/バックアップ/リセットは常時領域に無い');
-ok(HEAD.indexOf('id="loadFile"')>=0,'A4 loadFile input は温存（⑨-a import_routing 資産）');
+ok(HEAD.indexOf('id="loadFile"')<0,'A4 旧 loadFile input は撤去済み（DEAD-CODE-798-S3B。復元はバックアップ画面に集約）');
 function tagOf(idStr,openTag){var p=RAW.indexOf(idStr);if(p<0)return '';return RAW.slice(RAW.lastIndexOf(openTag,p),RAW.indexOf('>',p)+1);}
 ok(tagOf('id="openScoreboardBtn"','<button').indexOf('min-height:44px')>=0,'A5 星取表ボタン 44px 化');
 ok(tagOf('id="saveBtn"','<button').indexOf('min-height:44px')>=0,'A6 名簿更新ボタン 44px 化');

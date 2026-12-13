@@ -67,7 +67,7 @@ const CLASS_A = [
     find: 'shogi_meibo_', repl: 'shogi_master_', all: true, note: 'マスタ書き出しの接頭辞を変える' },
   { id: 'A11', test: 'test_import_routing.js', group: 'R（ルーティング RAW）',
     find: 'importTournamentBackupFromText(text)', repl: 'importBackupText(text)', all: true,
-    note: 'backup 自動誘導の呼び出し名を変える（loadData / loadFromPaste 両経路）' },
+    note: 'backup 自動誘導の呼び出し名を変える（loadFromPaste。旧 loadData は DEAD-CODE-798-S3B で撤去）' },
 
   { id: 'A12', test: 'test_member_attr_snapshot_city_607.js', group: 'S（静的）',
     find: 'city:normalizeCity(member.city)', repl: 'city:normalizeCity(member.shi)', note: 'city 写しの参照元を変える' },

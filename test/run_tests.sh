@@ -51,7 +51,7 @@ for fn in escapeHtml getName getFee calcTotal getWins pairHasRematch \
           showMsg renderRegList makePlayerRow updateField addPlayer removePlayer \
           bulkEditNames editPlayer startTournamentForClass generatePairing setWinner \
           changePairing submitRound renderTournament editPastResult calcFinal \
-          renderResults saveData loadData printResults getTopPlayers \
+          renderResults saveData printResults getTopPlayers \
           downloadReport resetAll; do
   count=$(grep -c "^function $fn(" "$TARGET" || true)
   if [ "$count" = "1" ]; then
@@ -67,7 +67,7 @@ ok "全35必須関数 重複/欠落なし"
 # 1-3. 必須DOM要素の存在
 for id in pane-reg pane-tournament pane-result pane-A pane-B result-A result-B \
           tab-reg tab-tournament tab-result inp-name inp-class addBtn startBtn \
-          inp-rounds saveBtn loadFile resetBtn rep-date rep-place rep-start rep-end \
+          inp-rounds saveBtn resetBtn rep-date rep-place rep-start rep-end \
           rep-sei rep-fuku rep-note bulkEditA bulkEditB reg-msg; do
   count=$(grep -c "id=\"$id\"" "$TARGET" || true)
   if [ "$count" -lt 1 ]; then ng "DOM要素 #$id がない"; fi
@@ -161,8 +161,8 @@ grep -A50 "^function resetAll" "$TARGET" | grep -qE "result-A|result-'\+c\.id|ge
 grep -A90 "^function resetAll" "$TARGET" | grep -q "rep-place" && ok "resetAll: rep-place 初期化" || ng "rep-place 未初期化"
 grep -A50 "^function resetAll" "$TARGET" | grep -q "bulk-edit-modal" && ok "resetAll: モーダル閉じ" || ng "モーダル閉じなし"
 
-# 2-13. loadData の再選択対応
-grep -A12 "現在のデータを上書きして読み込みますか" "$TARGET" | grep -q "e.target.value=''" && ok "loadData: キャンセル時の再選択対応（appConfirm＋末尾クリーンアップ）" || ng "再選択対応なし"
+# 2-13. （欠番）loadData の再選択対応 — 旧「読み込み」画面のファイル入力（loadData・#loadFile）を DEAD-CODE-798-S3B で撤去したため削除。
+#   現役のファイル復元（バックアップ画面・importTournamentBackupFile）の再選択対応は test_import_routing.js の R6 が見る。
 
 # ============================================
 # 第3層: 既知バグ再発テスト

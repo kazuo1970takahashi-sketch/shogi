@@ -39,7 +39,7 @@ const fs = require('fs');
 const { chromium } = require('playwright');
 
 function parseArgs(argv) {
-  const a = { files: [], seeds: [1, 20], steps: 160, out: null, verbose: false, stripHidden: [], viewport: { width: 414, height: 896 } };
+  const a = { files: [], seeds: [1, 20], steps: 160, out: null, verbose: false, stripHidden: { classes: [], ids: [], comments: false }, viewport: { width: 414, height: 896 } };
   for (let i = 2; i < argv.length; i++) {
     const x = argv[i];
     if (x === '--seeds') { const m = /^(\d+)-(\d+)$/.exec(argv[++i] || ''); if (!m) return null; a.seeds = [Number(m[1]), Number(m[2])]; }
@@ -47,7 +47,9 @@ function parseArgs(argv) {
     else if (x === '--out') { a.out = argv[++i]; }
     else if (x === '--viewport') { const m = /^(\d+)x(\d+)$/.exec(argv[++i] || ''); if (!m) return null; a.viewport = { width: Number(m[1]), height: Number(m[2]) }; }
     else if (x === '--verbose') { a.verbose = true; }
-    else if (x === '--strip-hidden') { const c = argv[++i] || ''; if (!/^[A-Za-z0-9_-]+$/.test(c)) return null; a.stripHidden.push(c); }
+    else if (x === '--strip-hidden') { const c = argv[++i] || ''; if (!/^[A-Za-z0-9_-]+$/.test(c)) return null; a.stripHidden.classes.push(c); }
+    else if (x === '--ignore-html-comments') { a.stripHidden.comments = true; }
+    else if (x === '--strip-id') { const c = argv[++i] || ''; if (!/^[A-Za-z0-9_-]+$/.test(c)) return null; a.stripHidden.ids.push(c); }
     else if (x.startsWith('--')) return null;
     else a.files.push(x);
   }
@@ -259,12 +261,26 @@ function opCall(arg) {
 function digest(strip) {
   // --strip-hidden <class>: 「その class を持ち、かつ hidden の要素」を比較から外す（意図して足した、見えない空の器のため）。
   //   表示された（hidden でない）ものは外さない＝見える違いは必ず数える。
+  // --strip-id <id>: その id の要素を比較から外す（意図して消した、利用者に見えない要素のため。例: display:none の隠し入力欄）。
+  //   外すのは名指しした id だけ。入力値の比較（vals）からも同じ要素を外す。
+  var stripSel = [];
+  if (strip && strip.classes) strip.classes.forEach(function (k) { stripSel.push('.' + k + '[hidden]'); });
+  if (strip && strip.ids) strip.ids.forEach(function (k) { stripSel.push('#' + k); });
+  // --ignore-html-comments: HTML のコメント（<!-- … -->）を比較から外す。コメントは利用者に見えないが DOM には残るので、
+  //   コメントの文面だけを直した変更でも「違い」になる。外すのは指定したときだけ。
+  //   --strip-id / --ignore-html-comments を使うと、消した要素やコメントの前後の空白（改行と字下げ）だけが残って違いになる。
+  //   そのため、このどちらかを指定したときに限り、タグとタグの間の空白の並びを詰めてから比べる。
+  var noCmt = function (s) {
+    if (strip && strip.comments) s = s.replace(/<!--[\s\S]*?-->/g, '');
+    if (strip && (strip.comments || (strip.ids && strip.ids.length))) s = s.replace(/>\s+</g, '><');
+    return s;
+  };
   var html = function (c) {
-    if (!strip || !strip.length) return c.outerHTML;
-    var sel = strip.map(function (k) { return '.' + k + '[hidden]'; }).join(',');
-    if (!c.querySelector(sel)) return c.outerHTML;
+    if (!stripSel.length) return noCmt(c.outerHTML);
+    var sel = stripSel.join(',');
+    if (!c.querySelector(sel)) return noCmt(c.outerHTML);
     var cl = c.cloneNode(true); var xs = cl.querySelectorAll(sel); for (var q = 0; q < xs.length; q++) xs[q].parentNode.removeChild(xs[q]);
-    return cl.outerHTML;
+    return noCmt(cl.outerHTML);
   };
   var f = window.__eq.fnv, o = { ls: {}, dom: [], vals: '', log: '', title: document.title };
   try { var keys = Object.keys(localStorage).sort(); for (var i = 0; i < keys.length; i++) o.ls[keys[i]] = f(String(localStorage.getItem(keys[i]))); } catch (e) { o.ls = 'err'; }
@@ -278,7 +294,7 @@ function digest(strip) {
     }
   }
   var v = [], fs = document.querySelectorAll('input, select, textarea, details');
-  for (var k = 0; k < fs.length; k++) { var e2 = fs[k]; v.push(e2.tagName === 'DETAILS' ? (e2.open ? 'o' : 'c') : (e2.type === 'checkbox' || e2.type === 'radio' ? (e2.checked ? '1' : '0') : String(e2.value))); }
+  for (var k = 0; k < fs.length; k++) { var e2 = fs[k]; if (strip && strip.ids && e2.id && strip.ids.indexOf(e2.id) >= 0) continue; v.push(e2.tagName === 'DETAILS' ? (e2.open ? 'o' : 'c') : (e2.type === 'checkbox' || e2.type === 'radio' ? (e2.checked ? '1' : '0') : String(e2.value))); }
   o.vals = f(v.join('\u0001'));
   o.log = f(window.__eq.log.join('\u0001')) + ':' + window.__eq.log.length;
   o.hash = location.hash;
@@ -287,12 +303,26 @@ function digest(strip) {
 function dumpDetail(strip) {
   // --strip-hidden <class>: 「その class を持ち、かつ hidden の要素」を比較から外す（意図して足した、見えない空の器のため）。
   //   表示された（hidden でない）ものは外さない＝見える違いは必ず数える。
+  // --strip-id <id>: その id の要素を比較から外す（意図して消した、利用者に見えない要素のため。例: display:none の隠し入力欄）。
+  //   外すのは名指しした id だけ。入力値の比較（vals）からも同じ要素を外す。
+  var stripSel = [];
+  if (strip && strip.classes) strip.classes.forEach(function (k) { stripSel.push('.' + k + '[hidden]'); });
+  if (strip && strip.ids) strip.ids.forEach(function (k) { stripSel.push('#' + k); });
+  // --ignore-html-comments: HTML のコメント（<!-- … -->）を比較から外す。コメントは利用者に見えないが DOM には残るので、
+  //   コメントの文面だけを直した変更でも「違い」になる。外すのは指定したときだけ。
+  //   --strip-id / --ignore-html-comments を使うと、消した要素やコメントの前後の空白（改行と字下げ）だけが残って違いになる。
+  //   そのため、このどちらかを指定したときに限り、タグとタグの間の空白の並びを詰めてから比べる。
+  var noCmt = function (s) {
+    if (strip && strip.comments) s = s.replace(/<!--[\s\S]*?-->/g, '');
+    if (strip && (strip.comments || (strip.ids && strip.ids.length))) s = s.replace(/>\s+</g, '><');
+    return s;
+  };
   var html = function (c) {
-    if (!strip || !strip.length) return c.outerHTML;
-    var sel = strip.map(function (k) { return '.' + k + '[hidden]'; }).join(',');
-    if (!c.querySelector(sel)) return c.outerHTML;
+    if (!stripSel.length) return noCmt(c.outerHTML);
+    var sel = stripSel.join(',');
+    if (!c.querySelector(sel)) return noCmt(c.outerHTML);
     var cl = c.cloneNode(true); var xs = cl.querySelectorAll(sel); for (var q = 0; q < xs.length; q++) xs[q].parentNode.removeChild(xs[q]);
-    return cl.outerHTML;
+    return noCmt(cl.outerHTML);
   };
   var o = { ls: {}, dom: {}, log: window.__eq.log.slice(-12) };
   try { Object.keys(localStorage).forEach(function (k) { o.ls[k] = String(localStorage.getItem(k)); }); } catch (e) {}
@@ -466,7 +496,7 @@ async function runSeed(browser, files, seed, steps, verbose, viewport, stripHidd
 
 (async () => {
   const a = parseArgs(process.argv);
-  if (!a) { console.error('使い方: node test/tools/equivalence_monkey.js <基準.html> <対象.html> [--seeds 1-50] [--steps 160] [--viewport 414x896] [--out 結果.json] [--strip-hidden <class>] [--verbose]'); process.exit(2); }
+  if (!a) { console.error('使い方: node test/tools/equivalence_monkey.js <基準.html> <対象.html> [--seeds 1-50] [--steps 160] [--viewport 414x896] [--out 結果.json] [--strip-hidden <class>] [--strip-id <id>] [--ignore-html-comments] [--verbose]'); process.exit(2); }
   for (const f of a.files) if (!fs.existsSync(f)) { console.error('ファイルが無い: ' + f); process.exit(2); }
   const browser = await chromium.launch(process.env.PW_CHROME ? { executablePath: process.env.PW_CHROME } : {});
   const results = []; let bad = 0, flaky = 0, totalSteps = 0; const kinds = {};

@@ -206,14 +206,14 @@ assert(allowedNonPx.scoreboard.length > 0 && allowedNonPx.print.length > 0,
       const isFile = /type="file"/.test(tag);
       // ★ 6巡目 (Codex 3巡目 #2): 「消え方」は display:none の1種類ではない。`hidden` 属性でも
       //   ピッカーは消えるのに旧判定は「可視」に数え、厳密件数 pin (===2) が緑のまま通った（Codex 実証）。
-      //   現物のタグ内の隠し方を grep で棚卸し: display:none（loadFile / backup-import-file）のみ。
+      //   現物のタグ内の隠し方を grep で棚卸し: display:none（backup-import-file。旧 loadFile は DEAD-CODE-798-S3B で撤去）のみ。
       //   visibility:hidden は shogi_v4.html 全体で 0 件（無いので扱わない）。`hidden` 属性も現物では
       //   未使用だが変異経路として非可視扱いに足す（`\shidden` は `type="hidden"` に誤反応しない）。
       const isHidden = /display\s*:\s*none/.test(tag) || /\shidden(?=[\s>=\/])/.test(tag);
       // ★ Codex 4巡目 P2: 「宣言を消す」変異にも赤を出す。
       //   可視の file input はブラウザ既定が 16px 未満（Chromium 実測 13.33px）なので、
       //   inline font-size が**無いこと自体**を違反にする（continue で黙って落とさない）。
-      //   display:none のもの（loadFile / backup-import-file＝ボタン経由で開く隠し input）は対象外。
+      //   display:none のもの（backup-import-file＝ボタン経由で開く隠し input）は対象外。
       if (isFile && !isHidden) {
         visibleFileInputs++;
         if (!fs) { fileInputsNoFs.push({ ln: i + 1, tag: tag.slice(0, 80) }); continue; }

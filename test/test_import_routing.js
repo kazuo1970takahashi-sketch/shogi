@@ -2,7 +2,7 @@
 // DATA-IMPORT-ROUTING (#UX) — 保存系の取り違え防止。
 //   classifyImportJson の内容ベース判別（backup/master/state/invalid）／
 //   ファイル名の判別性（大会=shogi_taikai_ / マスタ=shogi_meibo_ / バックアップ=shogi_backup_）／
-//   loadData・loadFromPaste のルーティング（backup→importTournamentBackupFromText・master→誘導）静的検証。
+//   loadFromPaste のルーティング（旧 loadData は DEAD-CODE-798-S3B で撤去）（backup→importTournamentBackupFromText・master→誘導）静的検証。
 //   既存 applyLoadedJson の生 state 動作は非回帰（別テスト test_data_persistence_phase1 で担保）。
 // 読込は共通ヘルパへ集約 [PHASE1-LOADER-001]（同じ全束を1コンテキストで評価する・意味論不変）
 const {loadApp,readHtml}=require('./lib/app_harness');
@@ -35,8 +35,15 @@ console.log('=== R: ルーティング（静的検証）===');
 ok(/classifyImportJson\(text\)/.test(RAW),'R1 読込が classifyImportJson を使う');
 ok(/kind==='backup'[\s\S]{0,120}importTournamentBackupFromText\(text\)/.test(RAW),'R2 backup→importTournamentBackupFromText に自動誘導');
 ok(/kind==='master'[\s\S]{0,160}マスタをインポート/.test(RAW),'R3 master→「マスタをインポート」へ誘導');
-ok(/appConfirm\('現在のデータを上書きして読み込みますか？'/.test(RAW)&&/e\.target\.value=''/.test(RAW),'R4 上書き確認はアプリ内モーダル（appConfirm）＋e.target.value=クリーンアップ（キャンセル再選択）');
+ok(/appConfirm\('現在のデータを上書きして読み込みますか？'/.test(RAW),'R4 上書き確認はアプリ内モーダル（appConfirm）');
 ok(/applyLoadedJson\(text\)/.test(RAW),'R5 生 state は従来どおり applyLoadedJson');
+// R6: 現役のファイル復元（バックアップ画面）は、読み終えたら入力欄を空に戻す＝同じファイルを選び直せる。
+//   （旧 R4 の後半は旧 loadData の e.target.value='' を見ていた。loadData は DEAD-CODE-798-S3B で撤去。）
+var _fi=RAW.indexOf('function importTournamentBackupFile('), _fj=RAW.indexOf('\nfunction ',_fi+10);
+ok(_fi>=0 && /if\(e\.target\)e\.target\.value='';/.test(RAW.slice(_fi,_fj)),'R6 ファイルから復元（importTournamentBackupFile）は読後に入力欄を空に戻す（再選択可）');
+// R7: 4 分岐（backup / master / invalid / state）は loadFromPaste の中にある（残った唯一の読込経路）。
+var _pi=RAW.indexOf('function loadFromPaste('), _pj=RAW.indexOf('\nfunction ',_pi+10), _pb=RAW.slice(_pi,_pj);
+ok(_pi>=0 && /classifyImportJson\(text\)/.test(_pb) && /kind==='backup'/.test(_pb) && /kind==='master'/.test(_pb) && /kind==='invalid'/.test(_pb) && /applyLoadedJson\(text\)/.test(_pb),'R7 loadFromPaste が 4 分岐（backup/master/invalid/state）を全部持つ');
 
 console.log('\nPASS='+pass+' FAIL='+fail);
 process.exit(fail>0?1:0);
