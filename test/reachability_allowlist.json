@@ -51,6 +51,7 @@
     "DEAD-CODE-798-S1（2026-12-12）: #798 の掃除・第1便。19 関数（静的 16・実行時 3）と死んだ結線 1 本を削除し、該当エントリをこのリストから外した。機能欠落クラスタ 6（受付の一括ふりがな補完）は作者裁定「消す」。",
     "DEAD-CODE-798-S2（2026-12-12）: #798 の掃除・第2便。13 関数（静的 7・実行時 6）と死んだ結線 1 本（#masterMigrateBtn）を削除し、該当エントリを外した。onClickAddOneTable と openLoadModal / loadData / #loadFile は、ペアリング系・復元系のテストと検査道具に絡むため作者判断待ちで据え置き。",
     "DEAD-CODE-798-S3A（2026-12-13）: onClickAddOneTable を削除し、エントリを外した（作者と書き直し方を決めてから実施）。",
+    "DEAD-CODE-798-S3B（2026-12-13）: openLoadModal・loadData・#loadFile を同時に削除し、エントリを外した（#798 の対象はこれで全部）。bindings に #load-paste-area を足した（旧画面の貼り付け欄への参照が loadFromPaste に残る。作者裁定で今回は触らない）。",
     "",
     "**このリストの関数を消す・直すのは Issue #798 側の別判断。この検査では触らない。**"
   ],
@@ -59,12 +60,23 @@
     "source": "ai-requests/2026-08-01_claude-code_cleanup-deadcode-001_RESULT.md",
     "recorded_at": "2026-08-01",
     "revised_at": "2026-12-13",
-    "revised_by": "DEAD-CODE-798-S3A",
+    "revised_by": "DEAD-CODE-798-S3B",
     "revision_note": "走査の穴を塞ぐたびに取り直した実測値。001b で (a) 文字列リテラル内の識別子 (b) 連結セレクタ、001c で (c) HTML マークアップ (d) 起動経路 (e) 死んだ領域の終端 を修正した。#798 に記録された 静的 26 / 合計 35 は過小。001d で単一の面レクサへ全面移行して取り直したが、実測値は 001c と同一。",
     "migration_oracle": "001d の面レクサ vs 001c の lexBlock: JS 面の文字分類 791,664 文字で不一致 0 ／「参照として数えるか」の判定は全 859,767 文字で不一致 0 ／解析結果（scriptBlocks・関数数・root・静的/実行時到達不能・死んだ結線・死んだ領域・全 580 関数の参照内訳）も全一致。面の完全性は未分類 0・総延長 = ファイル長 859,767。",
     "target_commit": "5bbf60c0ffab79190f485e0d15f188c993b64c80",
-    "static_unreachable": 5,
+    "static_unreachable": 4,
     "static_unreachable_revisions": [
+      {
+        "value": 4,
+        "names": [
+          "__setAppModalTestResolver",
+          "__resolveAppModal",
+          "_resetSaveWarningAggregationState",
+          "__setAuthClientTestFactory"
+        ],
+        "reason": "DEAD-CODE-798-S3B（#798 の掃除・第3便 B）で openLoadModal（旧「読み込み」画面）を削除した。静的到達不能 5→4 件。同時に loadData（実行時到達不能 1→0）と隠し入力欄 #loadFile（死んだ結線）も削除。3 つは互いにしか繋がっておらず、起動時の #loadFile への結線に null ガードが無いため、同時に消す必要があった。残る静的 4 件はすべてテスト専用フック。",
+        "date": "2026-12-13"
+      },
       {
         "value": 5,
         "names": [
@@ -184,7 +196,7 @@
         "date": "2026-08-05"
       }
     ],
-    "runtime_unreachable": 1,
+    "runtime_unreachable": 0,
     "dead_bindings": 3,
     "top_level_functions": 580,
     "top_level_functions_revisions": [
@@ -239,11 +251,6 @@
   },
   "static": [
     {
-      "name": "openLoadModal",
-      "category": "temporarily-preserved",
-      "reason": "温存マーカーあり: L437「loadFile input は温存（loadData の受け皿・import_routing 資産）。openLoadModal/loadData/loadFromPaste は温存。」test_restore_consolidation.js が参照している。"
-    },
-    {
       "name": "__setAppModalTestResolver",
       "category": "test-only-hook",
       "reason": "テスト専用フック（L6624「テスト専用: 設定時はDOMを出さず同期的に onResult を解決（既定 null＝本番は無効）」）。依存テスト 25 本: test_in_app_modal_001.js / test_scenario_e2e_001.js / test_frp_impl_003.js / test_progressive_pairing_p1.js ほか。**削除不可**。"
@@ -264,13 +271,7 @@
       "reason": "テスト専用フック（L11732「テスト容易性: __setAuthClientTestFactory で mock client を注入（実 createClient を経由しない）」）。依存テスト: test_in_app_auth_001.js / test_in_app_auth_002_login.js。"
     }
   ],
-  "runtime": [
-    {
-      "name": "loadData",
-      "category": "temporarily-preserved",
-      "reason": "PHASE1-REACH-001c で新規検出（起動経路なし）。L14123 で #loadFile の change に結線されるが、その input は L438 で display:none・<label for> も無く、唯一の起動経路 L12996 の .click() は到達不能な openLoadModal の中にしかない。L437 に「loadFile input は温存（loadData の受け皿・import_routing 資産）。openLoadModal/loadData/loadFromPaste は温存。」と明記あり。"
-    }
-  ],
+  "runtime": [],
   "bindings": [
     {
       "selector": ".master-delete-btn",
@@ -283,9 +284,9 @@
       "reason": "Issue #798 で判断保留。L5814 の querySelectorAll 以外に生成箇所ゼロ。L4547 の「削除・復元は行選択→選択ツールバー」へ移行済みで、呼び先 applyMasterMemberRestore は選択ツールバー経由で生きている。"
     },
     {
-      "selector": "#loadFile",
+      "selector": "#load-paste-area",
       "category": "temporarily-preserved",
-      "reason": "PHASE1-REACH-001c で新規検出（kind=inert-trigger＝要素は実在するが起動経路が無い）。L438 の <input type=\"file\" style=\"display:none\"> は利用者が押せず、<label for=\"loadFile\"> も無い。唯一の起動経路 L12996 の .click() は到達不能な openLoadModal の中。L437 の温存マーカーが loadFile / openLoadModal / loadData を名指しで温存と書いている（import_routing 資産）。"
+      "reason": "DEAD-CODE-798-S3B（2026-12-13）で新規に残った残骸。loadFromPaste は「#load-paste-area（旧 読み込み画面）または #backup-paste-area（バックアップ画面）」から読む。旧 読み込み画面（openLoadModal）を撤去したので #load-paste-area を生成する箇所は無くなったが、loadFromPaste は現役（バックアップ画面の貼り付け復元）で、復元の経路に手を入れるのは別判断。作者裁定（2026-12-13）＝ load-modal 系の後始末（_closeRestoreModals・リセット系 2 箇所・この参照）は今回は触らない。"
     }
   ]
 }

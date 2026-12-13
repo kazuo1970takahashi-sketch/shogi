@@ -523,8 +523,7 @@ body.live-qr-open{overflow:hidden}
     <button type="button" class="btn-sm no-print" id="openScoreboardBtn" style="background:#2E75B6;color:#fff;border-color:#2E75B6;min-height:44px">📱 スマホ星取表</button>
     <button type="button" class="btn-sm no-print" id="saveBtn" style="background:#27500A;color:#fff;border-color:#27500A;min-height:44px">📋 参加者を名簿に反映</button>
     <!-- ⑨-a: 「読み込み」ボタンは撤去（復元は「バックアップ」に集約＝ファイル/貼り付けの両方をバックアップ画面で行う）。
-         loadFile input は温存（loadData の受け皿・import_routing 資産）。openLoadModal/loadData/loadFromPaste は温存。 -->
-    <input type="file" id="loadFile" accept=".json" style="display:none">
+         旧「読み込み」画面（openLoadModal）・そのファイル読み込み（loadData）・隠し入力欄（#loadFile）は DEAD-CODE-798-S3B で撤去。loadFromPaste は現役。 -->
     <button type="button" class="btn-sm no-print header-menu-btn" id="headerMenuBtn" aria-haspopup="dialog" aria-expanded="false" aria-label="その他のメニュー" title="その他のメニュー">☰</button>
   </div>
 </div>
@@ -13919,38 +13918,6 @@ function classifyImportJson(text){
   return 'state';
 }
 
-function loadData(e){
-  var file=e.target.files[0];
-  if(!file)return;
-  var reader=new FileReader();
-  reader.onload=function(ev){
-    var text=ev.target.result;
-    var kind=classifyImportJson(text);
-    if(kind==='backup'){
-      // バックアップ形式は専用復元へ自動誘導（確認・復元はそちらが担当・空読み込み事故を防ぐ）。
-      importTournamentBackupFromText(text);
-    }else if(kind==='master'){
-      alert('これは支部マスタ（名簿）ファイルです。\n「マスタ」タブの「📂 マスタをインポート」から取り込んでください。');
-    }else if(kind==='invalid'){
-      alert('読み込みに失敗しました。正しい大会データファイルか確認してください');
-    }else{
-      appConfirm('現在のデータを上書きして読み込みますか？',function(ok){
-        if(!ok)return; // キャンセル時は末尾の共通クリーンアップ（e.target.value 初期化＋load-modal 除去）に委ねる＝再選択可
-        try{
-          applyLoadedJson(text);
-          // NOTIFY-N2-SAVE-001 (STYLE-GUIDE §3 N2): 成功通知は toast へ（失敗系 alert は維持）。
-          showToast('データを読み込みました');
-        } catch(err){
-          alert('読み込みに失敗しました。正しいファイルか確認してください');
-        }
-      });
-    }
-    e.target.value='';
-    var lm=document.getElementById('load-modal');if(lm)lm.remove();
-  };
-  reader.readAsText(file);
-}
-
 // ⑨-a: 復元をバックアップ画面へ集約。貼り付け欄は load-modal（従来）と backup-modal（新）の両対応。
 function _closeRestoreModals(){ var a=document.getElementById('load-modal'); if(a)a.remove(); var b=document.getElementById('backup-modal'); if(b)b.remove(); }
 function loadFromPaste(){
@@ -13985,47 +13952,12 @@ function loadFromPaste(){
   });
 }
 
-function openLoadModal(){
-  var existing=document.getElementById('load-modal');
-  if(existing)existing.remove();
-  var modal=document.createElement('div');
-  modal.id='load-modal';
-  modal.style.cssText='position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
-  modal.innerHTML='<div style="background:#fff;border-radius:12px;padding:20px;width:100%;max-width:360px;max-height:90vh;overflow-y:auto">'
-    +'<h3 style="margin-bottom:12px;font-size:16px;font-weight:500;color:#1F3864">データを読み込み</h3>'
-    +'<button id="load-pick-file" class="btn-primary" style="width:100%;padding:12px;border-radius:8px;border:none;background:#185FA5;color:#fff;font-size:15px;cursor:pointer">ファイルから読み込み</button>'
-    +'<div style="margin:14px 0 6px;color:#888;text-align:center;font-size:15px">─ または ─</div>'
-    +'<label style="font-size:15px;color:#666;display:block;margin-bottom:4px">大会データを貼り付け</label>'
-    +'<textarea id="load-paste-area" placeholder="ここに大会データを貼り付けてください" style="width:100%;height:120px;padding:8px;border:1px solid #ccc;border-radius:8px;font-size:16px;font-family:monospace;resize:vertical"></textarea>'
-    +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">'
-    +'<button id="load-cancel" style="padding:8px 16px;border-radius:8px;border:1px solid #ccc;background:#fff;font-size:15px;cursor:pointer">キャンセル</button>'
-    +'<button id="load-from-paste" disabled style="padding:8px 16px;border-radius:8px;border:none;background:#ccc;color:#fff;font-size:15px;cursor:not-allowed">貼り付けから読み込む</button>'
-    +'</div></div>';
-  document.body.appendChild(modal);
-
-  document.getElementById('load-pick-file').addEventListener('click',function(){
-    document.getElementById('loadFile').click();
-  });
-  document.getElementById('load-cancel').addEventListener('click',function(){
-    modal.remove();
-  });
-  var ta=document.getElementById('load-paste-area');
-  var btn=document.getElementById('load-from-paste');
-  ta.addEventListener('input',function(){
-    var has=ta.value.trim().length>0;
-    btn.disabled=!has;
-    btn.style.background=has?'#1F3864':'#ccc';
-    btn.style.cursor=has?'pointer':'not-allowed';
-  });
-  btn.addEventListener('click',loadFromPaste);
-}
-
 // ============================================================
 // DATA-PERSISTENCE Phase 1: 大会データのバックアップ（JSON エクスポート / インポート）
 //   正本仕様: ai-requests/2026-06-20_data-persistence-CONFIRMED-spec.md §5 Phase 1。
 //   位置づけ: 自動バックアップ・将来の Supabase 移行の土台（引き継ぎの主役ではない）。
 //   絶対ルール（HANDOFF.md / impl-phase1）:
-//     - 追加のみ。既存 saveData()/loadData()/applyLoadedJson()/normalizeState()/save()/load() は変更しない。
+//     - 追加のみ。既存 saveData()/applyLoadedJson()/normalizeState()/save()/load() は変更しない（当時あった loadData() は DEAD-CODE-798-S3B で撤去）。
 //     - エクスポート JSON は schema_version を持ち、import 時に検証して不一致/不正は安全に拒否する。
 //     - 構造を「氏名等を含むローカル運営データ(local)」と「member_id＋成績の匿名データ(anonymous)」に分離する
 //       （Phase 2 のクラウド同期 payload を anonymous 側から生成できるように。anonymous には氏名を入れない）。
@@ -14399,7 +14331,7 @@ function bindBackupModalEvents(modal){
   if(closeX)closeX.addEventListener('click',function(){ if(modal)modal.remove(); });
 }
 
-// coordinator: バックアップ modal を開く（既存 openLoadModal と同方針）。
+// coordinator: バックアップ modal を開く（旧 openLoadModal と同方針。旧画面は DEAD-CODE-798-S3B で撤去）。
 // BACKUP-NUDGE (当日第2弾⑫): 節目バックアップ促し。memory-only で節目ごと1回だけ表示（reload で解除＝再表示は許容）。
 var _backupNudged={};
 function _classDisplayNameForBackup(cls){
@@ -15471,7 +15403,6 @@ function bindHeaderEvents(){
   var storageWarnClose=document.getElementById('storage-warn-close');
   if(storageWarnClose)storageWarnClose.addEventListener('click',function(){var w=document.getElementById('storage-warn');if(w)w.style.display='none';});
   document.getElementById('saveBtn').addEventListener('click',saveData);
-  document.getElementById('loadFile').addEventListener('change',loadData);
   // DATA-PERSISTENCE Phase 1: バックアップ（JSON エクスポート/インポート）modal を開く。
   var backupBtn=document.getElementById('backupBtn');
   if(backupBtn)backupBtn.addEventListener('click',openBackupModal);

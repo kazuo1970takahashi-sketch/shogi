@@ -3,7 +3,7 @@
 //   正本仕様: ai-requests/2026-06-20_data-persistence-CONFIRMED-spec.md §5 Phase 1。
 //   スコープ＝ shogi_v4.html へ「大会データのバックアップ（schema_version 付き JSON
 //   エクスポート/インポート）」を追加のみで実装した分の検証。既存 save/load/normalizeState/
-//   saveData/loadData/applyLoadedJson は改変しない（後方互換 = 非回帰）。
+//   saveData/applyLoadedJson は改変しない（後方互換 = 非回帰）。当時あった loadData は DEAD-CODE-798-S3B で撤去。
 //
 //   受入条件（CONFIRMED §5 Phase 1）と対応テスト:
 //     E. 大会終了時点の state を JSON で保存できる（schema_version 付き）……… E1..E6

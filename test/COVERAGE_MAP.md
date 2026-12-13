@@ -21,7 +21,7 @@
 | 大会開始 | startTournament / startTournamentForClass / validateStartableClass / describeClassReadiness | test_start_001 / test_start_ux_consolidate_001 / test_start_frp_ux_001 / test_frp_impl_002 | **厚** |
 | FRP 部分手合い | startClassPartial / getUnassignedFirstRoundPlayers / buildFirstRoundPartialPairs / appendFirstRoundPairs | test_frp_impl_002/003/004/004b | **厚** |
 | 逐次手合 | onClickAddOneTable / onClickAddAllTables / shouldShowRegenerateButton | test_progressive_pairing_p1/p2 | **厚** |
-| 保存/復元 | normalizeState / save / load / saveData / loadData / backup serialize | test_data_persistence_phase1 / 各 FRP / 各 start | **厚** |
+| 保存/復元 | normalizeState / save / load / saveData / backup serialize | test_data_persistence_phase1 / 各 FRP / 各 start | **厚** |
 | 星取表/閲覧 | buildScoreboardClassTableHtml / withSourceState / live scoreboard | test_live_scoreboard_001 / test_furigana_view_002 / test_history_step1 | **厚** |
 | ふりがな | renderPlayerNameWithRuby / playerNameRubyHtml / yomiOf / normalizeYomi | test_furigana_mvp_001 / test_furigana_view_002 | **厚** |
 | 順位・集計 | calcTotal / calcFinal / getWins / getTopPlayers | test_furigana_view_002 / test_frp_impl_003 / test_start_001 | **厚** |

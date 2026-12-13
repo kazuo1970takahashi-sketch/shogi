@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // NOTIFY-N2-SAVE-001 (STYLE-GUIDE §3 N2 / 監査 Step4 第1スライス): 保存・読込・バックアップ系の
 //   「成功通知」5箇所を blocking alert → showToast へ移行（作者承認済 2026-07-02）。
-//   対象: ①saveData（📋 参加者を名簿に反映）②loadData ファイル読込成功 ③loadFromPaste 貼り付け読込成功
+//   対象: ①saveData（📋 参加者を名簿に反映）②（旧 loadData ファイル読込成功＝DEAD-CODE-798-S3B で撤去）③loadFromPaste 貼り付け読込成功
 //         ④exportTournamentBackup 保存成功 ⑤importTournamentBackupFromText 復元成功
 //   失敗・警告系 alert と復元前 confirm は全維持（STYLE-GUIDE §3 の例外＝必ず認知すべき事象）。
 //   検証:
@@ -43,7 +43,7 @@ ok(RAW.indexOf("alert('名簿を更新しました")<0&&RAW.indexOf("alert('📋
 // MASTER-SYNC-CLARITY-001 (#757): 固定文言 → formatMasterSyncResultToast(counts) の結果報告へ（toast 経路は不変）。
 ok(RAW.indexOf("showToast(formatMasterSyncResultToast(counts))")>=0,'S2 saveData は toast で通知（結果報告文言）');
 ok(RAW.indexOf("alert('データを読み込みました')")<0,'S3 読込成功 alert が無い（ファイル/貼り付けとも）');
-ok((RAW.match(/showToast\('データを読み込みました'\)/g)||[]).length===2,'S4 読込成功 toast が2箇所（ファイル＋貼り付け）');
+ok((RAW.match(/showToast\('データを読み込みました'\)/g)||[]).length===1,'S4 読込成功 toast が1箇所（貼り付け。旧ファイル読込 loadData は DEAD-CODE-798-S3B で撤去）');
 ok(!/alert\([^)]*にバックアップを保存しました/.test(RAW),'S5 バックアップ保存成功 alert が無い');
 ok(RAW.indexOf("showToast('バックアップを保存しました（ダウンロードフォルダ）')")>=0,'S6 バックアップ保存は toast');
 ok(RAW.indexOf("alert('バックアップを復元しました')")<0,'S7 復元成功 alert が無い');
