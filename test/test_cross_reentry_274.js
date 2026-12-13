@@ -1,21 +1,22 @@
 #!/usr/bin/env node
 // ISSUE #274 [QA][P2]: 1局目 append の「クロス再入で正常なのに誤った赤エラー」回帰テスト。
-//   背景: P1「1卓追加」(onClickAddOneTable) / P2「まとめて作成」(onClickAddAllTables) / 選択式
-//     (onClickAppendFirstRound) の再入防止フラグが **ハンドラ毎に独立** だと、片方の confirm 表示中に
+//   背景: 1局目に卓を足す導線（当初は P1「1卓追加」／P2「まとめて作成」(onClickAddAllTables)／選択式
+//     (onClickAppendFirstRound) の 3 本）の再入防止フラグが **ハンドラ毎に独立** だと、片方の confirm 表示中に
 //     もう片方を発火させるとクロス再入を防げず、後発 append が appendFirstRoundPairs の正規の二重割当
 //     ガード（'すでに1局目の対局がある参加者が含まれています'）を踏んで「データは正常なのに誤った赤エラー」
-//     を表示する（QA P2）。修正は3導線で **共有の単一フラグ firstRoundAppendInFlight** を使うこと。
+//     を表示する（QA P2）。修正は全導線で **共有の単一フラグ firstRoundAppendInFlight** を使うこと。
+//   DEAD-CODE-798-S3A（2026-12-13）: P1「1卓追加」(onClickAddOneTable) はボタン撤去済みで UI から到達不能
+//     だったため関数ごと撤去した。導線は 2 本になったので、組み合わせを 2 本どうしに書き直した。
 //   観点:
-//     X1 P1→P2 クロス再入: P1 の confirm 表示中に P2 を発火 → P2 はブロックされ confirm は1回・誤赤エラー
-//        なし・P1 の1卓のみ・重複なし。
-//     X2 P2→P1 クロス再入: P2 の confirm 表示中に P1 を発火 → P1 はブロックされ confirm は1回・誤赤エラー
-//        なし・P2 の全卓のみ・重複なし。
-//     X3 P1→選択式 クロス再入: P1 の confirm 表示中に onClickAppendFirstRound を発火 → 選択式は共有フラグで
-//        ブロック（ガードより先には進まない＝'2人以上を選択してください' warn すら出さない）・P1 の1卓のみ。
+//     X1 選んで追加→まとめて: 「選んで追加」の confirm 表示中に「まとめて」を発火 → ブロックされ confirm は1回・
+//        誤赤エラーなし・「選んで追加」の1卓のみ・重複なし。
+//     X2 まとめて→選んで追加: 「まとめて」の confirm 表示中に「選んで追加」を発火 → ブロックされ confirm は1回・
+//        誤赤エラーなし・「まとめて」の全卓のみ・重複なし。
+//     X3 まとめて→選んで追加（未選択）: 選択式は共有フラグで入口ブロック（'2人以上を選択してください' warn すら出さない）。
 //     G1 正規ガード維持: 既に1局目に割当済みの参加者を含む append を appendFirstRoundPairs に直接渡すと、
 //        従来どおり 'すでに1局目の対局がある参加者が含まれています' の err を表示し追加しない（本物の異常検知は残す）。
-//     N1/N2 非回帰: 単独 P1 / 単独 P2 の正常系は誤エラーなしで従来どおり卓を作る。
-//   実装方針上、未修正 base（独立フラグ）では X1/X2/X3 が FAIL する（回帰テスト）。データは完全架空のみ。
+//     N1/N2 非回帰: 単独の「選んで追加」／単独の「まとめて」の正常系は誤エラーなしで従来どおり卓を作る。
+//   独立フラグ（未修正の形）では X1/X2/X3 が FAIL する（回帰テスト）。データは完全架空のみ。
 
 const fs = require('fs');
 
@@ -85,7 +86,6 @@ function loadEnv(opts){
        getUnassignedFirstRoundPlayers:getUnassignedFirstRoundPlayers,
        buildFirstRoundPartialPairs:buildFirstRoundPartialPairs,
        appendFirstRoundPairs:appendFirstRoundPairs,
-       onClickAddOneTable:onClickAddOneTable,
        onClickAddAllTables:onClickAddAllTables,
        onClickAppendFirstRound:onClickAppendFirstRound,
        renderTournament:renderTournament,
@@ -151,21 +151,43 @@ function startedClass(env, cls){
 }
 
 // ============================================================
-// X1. P1→P2 クロス再入: P1 の confirm 表示中に P2 を発火しても、共有フラグでブロック＝誤赤エラーなし。
-//     （未修正 base＝独立フラグでは P2 が走って全員 append → P1 の append が二重割当を誤検知し赤エラー）
+// DEAD-CODE-798-S3A: 旧「1卓追加」(onClickAddOneTable) は撤去した（ボタンが無く UI から到達不能だった）。
+//   1局目に卓を足す導線は「選んで追加」(onClickAppendFirstRound) と「まとめて作成」(onClickAddAllTables) の 2 本。
+//   別々の導線どうしの組み合わせは下の X1・X2 の 2 通りで全部。同じ導線の二重発火は各導線のテストが見ている
+//   （test_frp_impl_003.js RE2・RE2b／test_progressive_pairing_p2.js RE1・RE2）。
+// ============================================================
+
+// 未割当者のチェックボックス mock を pane-{cls} に登録し、checkedPids を checked にする（test_frp_impl_003.js と同型）。
+function setupCheckboxes(env, cls, checkedPids){
+  const unassigned = env.getUnassignedFirstRoundPlayers(cls);
+  const pane = env._ctx.document.getElementById('pane-'+cls);
+  pane._frpBoxes = unassigned.map(function(p){
+    const cb = env._ctx._makeNode('input');
+    cb.className='frp-unassigned-cb'; cb.type='checkbox'; cb.value=p.id;
+    cb.setAttribute('data-frp-pid', p.id);
+    cb.checked = (checkedPids.indexOf(p.id)>=0);
+    cb.disabled = false;
+    return cb;
+  });
+}
+
+// ============================================================
+// X1. 選んで追加→まとめて クロス再入: 「選んで追加」の confirm 表示中に「まとめて」を発火しても、共有フラグでブロック
+//     ＝誤赤エラーなし。（独立フラグでは「まとめて」が走って全員 append → 「選んで追加」の append が二重割当を誤検知し赤エラー）
 // ============================================================
 {
   let envRef, fired=false;
   const env = loadEnv({confirm:function(){
-    if(envRef && !fired){ fired=true; envRef.onClickAddAllTables('A'); }   // P1 の confirm 中に P2 を発火
+    if(envRef && !fired){ fired=true; envRef.onClickAddAllTables('A'); }   // 「選んで追加」の confirm 中に「まとめて」を発火
     return true;
   }});
   envRef = env; startedClass(env,'A');
-  env.onClickAddOneTable('A');
+  setupCheckboxes(env,'A',['a1','a2']);
+  env.onClickAppendFirstRound('A');
   const st = env._getState();
-  assert(env._confirmCalls.length===1, 'X1-1 P1 の confirm 中に P2 を発火しても共有フラグでブロック＝confirm は1回だけ');
-  assert(st.pairings.A.length===1, 'X1-2 P1 の1卓のみ（クロス再入の P2 は append しない）');
-  assert(st.pairings.A[0].p1==='a1' && st.pairings.A[0].p2==='a2', 'X1-3 作られた1卓は受付順の先頭2名(a1,a2)');
+  assert(env._confirmCalls.length===1, 'X1-1 「選んで追加」の confirm 中に「まとめて」を発火しても共有フラグでブロック＝confirm は1回だけ');
+  assert(st.pairings.A.length===1, 'X1-2 「選んで追加」の1卓のみ（クロス再入の「まとめて」は append しない）');
+  assert(st.pairings.A[0].p1==='a1' && st.pairings.A[0].p2==='a2', 'X1-3 作られた1卓は選択した2名(a1,a2)');
   assert(regMsg(env).indexOf('alert-err')<0, 'X1-4 正常完了なので誤った赤エラーを出さない（reg-msg に alert-err なし）');
   assert(regMsg(env).indexOf('すでに1局目の対局がある参加者が含まれています')<0, 'X1-5 誤検知の二重割当エラー文言を出さない');
   assert(!hasDup(st.pairings.A), 'X1-6 重複なし（データは正常）');
@@ -173,19 +195,21 @@ function startedClass(env, cls){
 }
 
 // ============================================================
-// X2. P2→P1 クロス再入: P2 の confirm 表示中に P1 を発火しても、共有フラグでブロック＝誤赤エラーなし。
+// X2. まとめて→選んで追加 クロス再入: 「まとめて」の confirm 表示中に「選んで追加」を発火しても、共有フラグでブロック
+//     ＝誤赤エラーなし。
 // ============================================================
 {
   let envRef, fired=false;
   const env = loadEnv({confirm:function(){
-    if(envRef && !fired){ fired=true; envRef.onClickAddOneTable('A'); }   // P2 の confirm 中に P1 を発火
+    if(envRef && !fired){ fired=true; envRef.onClickAppendFirstRound('A'); }   // 「まとめて」の confirm 中に「選んで追加」を発火
     return true;
   }});
   envRef = env; startedClass(env,'A');
+  setupCheckboxes(env,'A',['a1','a2']);
   env.onClickAddAllTables('A');
   const st = env._getState();
-  assert(env._confirmCalls.length===1, 'X2-1 P2 の confirm 中に P1 を発火しても共有フラグでブロック＝confirm は1回だけ');
-  assert(st.pairings.A.length===3, 'X2-2 P2 の全卓のみ（6名→3卓）。クロス再入の P1 は append しない');
+  assert(env._confirmCalls.length===1, 'X2-1 「まとめて」の confirm 中に「選んで追加」を発火しても共有フラグでブロック＝confirm は1回だけ');
+  assert(st.pairings.A.length===3, 'X2-2 「まとめて」の全卓のみ（6名→3卓）。クロス再入の「選んで追加」は append しない');
   assert(regMsg(env).indexOf('alert-err')<0, 'X2-3 正常完了なので誤った赤エラーを出さない（reg-msg に alert-err なし）');
   assert(regMsg(env).indexOf('すでに1局目の対局がある参加者が含まれています')<0, 'X2-4 誤検知の二重割当エラー文言を出さない');
   assert(!hasDup(st.pairings.A), 'X2-5 重複なし（データは正常）');
@@ -193,20 +217,22 @@ function startedClass(env, cls){
 }
 
 // ============================================================
-// X3. P1→選択式 クロス再入: 共有フラグは選択式 append（onClickAppendFirstRound）も同じく弾く。
-//     （未修正 base では選択式が走り、未選択ゆえ '2人以上を選択してください' warn まで進む＝フラグ非共有の証跡）
+// X3. まとめて→選んで追加（未選択）クロス再入: 共有フラグは「選んで追加」を入口で弾く。
+//     （独立フラグでは「選んで追加」が走り、未選択ゆえ '2人以上を選択してください' warn まで進む＝フラグ非共有の証跡）
+//     旧 X3 は「1卓追加」の confirm 中に発火していた。発火元を「まとめて」に替えて、同じ観察（warn すら出ない）を残す。
 // ============================================================
 {
   let envRef, fired=false;
   const env = loadEnv({confirm:function(){
-    if(envRef && !fired){ fired=true; envRef.onClickAppendFirstRound('A'); }   // P1 の confirm 中に選択式を発火
+    if(envRef && !fired){ fired=true; envRef.onClickAppendFirstRound('A'); }   // 何もチェックしていない状態で発火
     return true;
   }});
   envRef = env; startedClass(env,'A');
-  env.onClickAddOneTable('A');
+  setupCheckboxes(env,'A',[]);
+  env.onClickAddAllTables('A');
   const st = env._getState();
-  assert(env._confirmCalls.length===1, 'X3-1 P1 の confirm 中に選択式を発火しても共有フラグでブロック＝confirm は1回だけ');
-  assert(st.pairings.A.length===1, 'X3-2 P1 の1卓のみ（クロス再入の選択式は走らない）');
+  assert(env._confirmCalls.length===1, 'X3-1 「まとめて」の confirm 中に選択式を発火しても共有フラグでブロック＝confirm は1回だけ');
+  assert(st.pairings.A.length===3, 'X3-2 「まとめて」の3卓のみ（クロス再入の選択式は走らない）');
   assert(regMsg(env).indexOf('2人以上を選択してください')<0, 'X3-3 選択式はガードより先に進まない（未選択 warn すら出ない＝共有フラグ）');
   assert(regMsg(env).indexOf('alert-err')<0, 'X3-4 誤った赤エラーを出さない');
 }
@@ -216,12 +242,13 @@ function startedClass(env, cls){
 // ============================================================
 {
   const env = loadEnv(); startedClass(env,'A');
-  // a1,a2 を先に1卓割当済みにする
-  env.onClickAddOneTable('A');
+  // a1,a2 を先に1卓割当済みにする（部品を直接呼ぶ）
+  env.appendFirstRoundPairs('A', [{p1:'a1', p2:'a2', winner:null, lastModifiedBy:'auto'}]);
   const before = env._getState().pairings.A.length;
   // a1（割当済み）を含むペアを appendFirstRoundPairs に直接渡す＝本物の二重割当
   const ret = env.appendFirstRoundPairs('A', [{p1:'a1', p2:'a3', winner:null, lastModifiedBy:'auto'}]);
   const st = env._getState();
+  assert(before===1, 'G1-0 準備: a1,a2 の1卓がある');
   assert(ret===false, 'G1-1 割当済み参加者を含む append は false を返す（追加しない）');
   assert(regMsg(env).indexOf('すでに1局目の対局がある参加者が含まれています')>=0, 'G1-2 正規の二重割当ガードの err 文言を従来どおり表示');
   assert(regMsg(env).indexOf('alert-err')>=0, 'G1-3 これは本物の異常なので err（alert-err）で通知する');
@@ -229,16 +256,17 @@ function startedClass(env, cls){
 }
 
 // ============================================================
-// N1/N2. 単独 P1 / 単独 P2 の正常系は誤エラーなしで従来どおり（非回帰）。
+// N1/N2. 単独の「選んで追加」／単独の「まとめて」の正常系は誤エラーなしで従来どおり（非回帰）。
 // ============================================================
 {
   const env1 = loadEnv(); startedClass(env1,'A');
-  env1.onClickAddOneTable('A');
-  assert(env1._getState().pairings.A.length===1 && regMsg(env1).indexOf('alert-err')<0, 'N1 単独 P1 は1卓・誤エラーなし');
+  setupCheckboxes(env1,'A',['a1','a2']);
+  env1.onClickAppendFirstRound('A');
+  assert(env1._getState().pairings.A.length===1 && regMsg(env1).indexOf('alert-err')<0, 'N1 単独「選んで追加」は1卓・誤エラーなし');
 
   const env2 = loadEnv(); startedClass(env2,'A');
   env2.onClickAddAllTables('A');
-  assert(env2._getState().pairings.A.length===3 && regMsg(env2).indexOf('alert-err')<0, 'N2 単独 P2 は3卓・誤エラーなし');
+  assert(env2._getState().pairings.A.length===3 && regMsg(env2).indexOf('alert-err')<0, 'N2 単独「まとめて」は3卓・誤エラーなし');
 }
 
 console.log('');

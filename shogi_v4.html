@@ -9585,8 +9585,8 @@ function appendFirstRoundPairs(cls,pairs){
   return true;
 }
 
-// #274: 1局目 append の共有 in-flight フラグ。選択式 append（onClickAppendFirstRound）/ P1「1卓追加」
-//   （onClickAddOneTable）/ P2「まとめて作成」（onClickAddAllTables）は、いずれも「同じクラスの1局目に対局を
+// #274: 1局目 append の共有 in-flight フラグ。選択式 append（onClickAppendFirstRound）/ P2「まとめて作成」
+//   （onClickAddAllTables）は、いずれも（旧 P1「1卓追加」のハンドラは DEAD-CODE-798-S3A で撤去）「同じクラスの1局目に対局を
 //   append する」同一操作なので、再入防止フラグを **ハンドラ横断の単一フラグ** に統一する。ハンドラ毎に独立
 //   フラグだと、片方の confirm 表示中にもう片方を発火させるとクロス再入を防げず、後発 append が
 //   appendFirstRoundPairs の正規の二重割当ガード（'すでに1局目の対局がある参加者が含まれています'）を踏んで
@@ -9648,53 +9648,16 @@ function onClickAppendFirstRound(cls){
   }
 }
 
-// PROGRESSIVE-PAIRING-IMPL-P1 (CONFIRMED spec §2 / §3 / 受入1-7): クラス別「1卓追加」ボタンの click handler。
-//   部分開始中クラスの未手合い（getUnassignedFirstRoundPlayers＝受付順＝entry_no 昇順）の「先頭2名」で
-//   round=1 の対局を1卓だけ append する。選択式の onClickAppendFirstRound（チェックして選ぶ）とは別導線で、
-//   「来た人から2人ずつ」という逐次手合いの主導線（押すたびに次の先頭2名で1卓）を担う。
-//   - 未手合い2人未満では何もしない（ボタン自体も buildFirstRoundPartialSectionHtml 側で disabled）。
-//   - 生成は既存 buildFirstRoundPartialPairs（先頭2名 → 1ペア・leftover なし）＋ append は既存
-//     appendFirstRoundPairs に委譲（実行時再検証・既存対局保持・重複拒否・SAVE-FRP-002・save／復元）。
-//     新しい保存スキーマや状態は持たない（待機は派生 getUnassignedFirstRoundPlayers に自動的に残る）。
-//   - confirm 文は既存 buildFrpAppendConfirmMessage を再利用（1組2名・氏名・非破壊を明記）。
-//   - 再入防止は onClickAppendFirstRound / onClickAddAllTables と **共有** の単一フラグ
-//     firstRoundAppendInFlight（#274・confirm 中の二重発火・連打・他導線とのクロス再入を弾く）。
-//   - 全員一括の開始経路（旧 start 系・全員上書き）は流用しない＝append 経由のみ（NOCALL はテストで固定）。
-function onClickAddOneTable(cls){
-  if(firstRoundAppendInFlight)return;   // 再入防止: 共有フラグ（#274・クロス再入も弾く）
-  firstRoundAppendInFlight=true;
-  // IN-APP-MODAL-001 (#606): native confirm→appConfirm（非同期）。再入ガードは confirm 応答～append 完了まで保持
-  //   （モーダル到達時のみ解除を callback へ委譲＝_frpDeferred）。その他の return / 例外は finally で解除＝旧 try/finally と同値。
-  var _frpDeferred=false;
-  try{
-    if(!isClassStarted(cls)){showMsg('部分開始していないクラスには追加できません','warn');return;}
-    var results=(state.results&&state.results[cls])||[];
-    if(results.length>=1){showMsg('1局目が確定済みのクラスには追加できません','warn');return;}
-    var unassigned=getUnassignedFirstRoundPlayers(cls);   // 受付順（entry_no 昇順）の未手合い
-    if(unassigned.length<2){showMsg('未手合いが2人未満のため1卓を作成できません','warn');return;}
-    var built=buildFirstRoundPartialPairs(unassigned.slice(0,2));   // 先頭2名 → 1ペア・leftover なし
-    if(!built.pairs.length){showMsg('未手合いが2人未満のため1卓を作成できません','warn');return;}
-    // OK 時のみ append＝旧 confirm false で return と同値。append/例外いずれの経路でも finally で再入ガードを解除。
-    appConfirm(buildFrpAppendConfirmMessage(cls,built.pairs,built.leftover),function(_ok){
-      try{ if(_ok)appendFirstRoundPairs(cls,built.pairs); }   // 既存対局を変更せず末尾に1卓を append
-      finally{ firstRoundAppendInFlight=false; }
-    });
-    _frpDeferred=true;
-  }finally{
-    if(!_frpDeferred)firstRoundAppendInFlight=false;
-  }
-}
-
 // PROGRESSIVE-PAIRING-IMPL-P2 (CONFIRMED spec §P2 / 受入 Phase P2): クラス別「未手合いをまとめて1局目作成」の click handler。
 //   部分開始中クラスの未手合い（getUnassignedFirstRoundPlayers＝受付順＝entry_no 昇順）の「全員」を 2人ずつ
-//   ペア化して round=1 の卓をまとめて append する。P1「1卓追加」(onClickAddOneTable・先頭2名で1卓) の隣に
+//   ペア化して round=1 の卓をまとめて append する。旧 P1「1卓追加」(先頭2名で1卓・DEAD-CODE-798-S3A で撤去) の隣に
 //   併置する別導線で、「受付が一段落して残りをまとめて1局目に入れる」運用を担う（押すたびに1卓の逆＝一括）。
 //   - 未手合い2人未満では何もしない（ボタン自体も buildFirstRoundPartialSectionHtml 側で disabled）。
 //   - 生成は既存 buildFirstRoundPartialPairs（全員 → 偶数は全ペア・奇数は末尾1人 leftover）＋ append は既存
 //     appendFirstRoundPairs に委譲（実行時再検証・既存対局保持・重複拒否・SAVE-FRP-002・save／復元）。
 //     新しい保存スキーマや状態は持たない（待機＝奇数末尾1人は派生 getUnassignedFirstRoundPlayers に自動的に残る）。
 //   - confirm 文は既存 buildFrpAppendConfirmMessage を再利用（組数＋先頭5組の氏名（超過分は「…ほかM組」）・奇数末尾の待機者・非破壊を明記。#767 要約形）。
-//   - 再入防止は onClickAddOneTable / onClickAppendFirstRound と **共有** の単一フラグ
+//   - 再入防止は onClickAppendFirstRound と **共有** の単一フラグ
 //     firstRoundAppendInFlight（#274・confirm 中の二重発火・連打・他導線とのクロス再入を弾く）。
 //   - 全員一括の開始経路（旧 start 系・全員上書き）は流用しない＝append 経由のみ（既存逐次卓・選択式 append と無干渉）。
 function onClickAddAllTables(cls){
@@ -11516,11 +11479,11 @@ function buildFirstRoundPartialSectionHtml(cls){
   //   未手合い（受付順＝entry_no 昇順）の先頭2名で round=1 の1卓を作成する（押すたびに次の2名で1卓）。
   //   未手合いが2人未満（このセクションは未割当0 で '' を返すので実質「1名」）では disabled にする。
   //   選択式の frpAddBtn_「選択した参加者で1局目を追加作成」とは別 id・別導線で併置（純追加）。click の登録は
-  //   onClickAddOneTable へ bindClassActionBarEvents 側で行う。この helper は表示専用（イベント登録は持たない）。
+  //   （旧 P1 のハンドラは DEAD-CODE-798-S3A で撤去済み。この helper は表示専用＝イベント登録は持たない。）
   var canAddOneTable=unassigned.length>=2;
   html+='<div class="frp-add-one-table" style="margin:0 0 10px">';
   // PROGRESSIVE-PAIRING: ①「1卓追加」(先頭2名で1卓) の UI 導線は撤去（受付運用上ほぼ不要・奇数調整は③「選択した参加者で」が上位互換）。
-  //   ハンドラ onClickAddOneTable は #274 多重実行防止テスト等の回帰資産として温存（UI からは未バインド）。② / ③ は維持。
+  //   ハンドラも DEAD-CODE-798-S3A で撤去した（#274 の多重実行防止は ② / ③ の 2 導線で検査）。② / ③ は維持。
   // PROGRESSIVE-PAIRING-IMPL-P2 (CONFIRMED spec §P2 / 受入 Phase P2): まとめて導線「未手合いをまとめて1局目作成」。
   //   未手合い（受付順＝entry_no 昇順）の全員を 2人ずつペア化して round=1 の卓をまとめて作成する（偶数=全員・
   //   奇数=末尾1人待機）。P1「1卓追加」(addTableBtn_・先頭2名で1卓) と同じ未割当が対象で、両方を併置（純追加）。

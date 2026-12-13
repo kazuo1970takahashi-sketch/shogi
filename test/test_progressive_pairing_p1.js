@@ -3,7 +3,7 @@
 //   正本仕様: ai-requests/2026-06-20_progressive-pairing-CONFIRMED-spec.md（Phase P1 / 受入条件1〜8）
 //   依頼:     ai-requests/2026-06-20_claude-code_progressive-pairing-impl-phase1.md
 //   スコープ: 部分開始中クラスの未手合い（getUnassignedFirstRoundPlayers＝受付順＝entry_no 昇順）の
-//     「先頭2名」で round=1 の1卓を append する onClickAddOneTable と、その導線ボタン/bind を検証する。
+//     「先頭2名」で round=1 の1卓を append するときの部品の性質と、導線ボタン/bind を検証する（旧ハンドラ onClickAddOneTable は DEAD-CODE-798-S3A で撤去）。
 //     実装は追加のみ。生成は既存 buildFirstRoundPartialPairs、append は既存 appendFirstRoundPairs に委譲し、
 //     待機（奇数末尾1人）は派生 getUnassignedFirstRoundPlayers に自動的に残す（state に二重保存しない）。
 //   観点（受入1〜7 + 周辺）:
@@ -11,7 +11,7 @@
 //     AC2 同クラス2人で1卓・クラスまたぎなし。
 //     AC3 奇数: 末尾1人は待機（対局を作らない・不戦勝にしない・未割当一覧に残る）。
 //     AC4/5 重複防止: 作成済みは未手合いから除外・再度組まれない／部分手合い中は再生成ボタンを隠し一括上書きを構造的に防ぐ。
-//     AC6 既存一括非回帰: generatePairing（全員上書き）は無改変・onClickAddOneTable は旧開始関数を呼ばない。
+//     AC6 既存一括非回帰: generatePairing（全員上書き）は無改変。
 //     AC7 reload: append 済み卓は normalizeState 往復で復元・待機は派生で再計算・A/B 非混線。
 //     ISO A/B 独立 / BIND ボタン bind・文言・disabled / CONFIRM 誤押下防止 / REENTRY 二重 append しない。
 //   既存スキーマを変えない（match は {p1,p2,winner,lastModifiedBy}）。データは完全架空のみ（架空 …）。
@@ -86,7 +86,6 @@ function loadEnv(opts){
        startClassPartial:startClassPartial,
        buildFirstRoundPartialPairs:buildFirstRoundPartialPairs,
        appendFirstRoundPairs:appendFirstRoundPairs,
-       onClickAddOneTable:onClickAddOneTable,
        onClickAppendFirstRound:onClickAppendFirstRound,
        shouldShowRegenerateButton:shouldShowRegenerateButton,
        buildFirstRoundPartialSectionHtml:buildFirstRoundPartialSectionHtml,
@@ -146,6 +145,19 @@ function startedClass(env, cls, pairingsForCls){
   return env._getState();
 }
 
+// DEAD-CODE-798-S3A: 旧「1卓追加」ハンドラ onClickAddOneTable は撤去した（ボタンが無く UI から到達不能だった）。
+//   このファイルが見ているのは「受付順の先頭2名で1卓を足す」ときの、生きている部品の性質
+//   （getUnassignedFirstRoundPlayers → buildFirstRoundPartialPairs → appendFirstRoundPairs）なので、
+//   同じ手順を部品の直接呼び出しで行う。確認ダイアログは通らない（確認と再入防止は
+//   test_progressive_pairing_p2.js / test_frp_impl_003.js / test_cross_reentry_274.js が見ている）。
+function addFirstTwo(env, cls){
+  const un = env.getUnassignedFirstRoundPlayers(cls);          // 受付順（entry_no 昇順）の未手合い
+  if(un.length<2) return false;                                 // 2人未満では卓を作れない
+  const built = env.buildFirstRoundPartialPairs(un.slice(0,2)); // 先頭2名 → 1ペア
+  if(!built.pairs.length) return false;
+  return env.appendFirstRoundPairs(cls, built.pairs);
+}
+
 // src からトップレベル関数の本体を粗くスライス（構造ガード用）。
 function fnBody(name){
   const i = RAW.indexOf('function '+name+'(');
@@ -155,17 +167,17 @@ function fnBody(name){
 }
 
 // ============================================================
-// AC1. 受付順（entry_no 昇順）の先頭2名で1卓。押すたびに次の2名。
+// AC1. 受付順（entry_no 昇順）の先頭2名で1卓。足すたびに次の2名。
 // ============================================================
 {
   // 偶数4名 → 1回目(a1,a2) / 2回目(a3,a4)
   const env = loadEnv(); startedClass(env,'A',[]);
-  env.onClickAddOneTable('A');
+  addFirstTwo(env,'A');
   let st = env._getState();
   assert(st.pairings.A.length===1, 'AC1-1 1回目の「1卓追加」で1卓だけ作成される');
   assert(st.pairings.A[0].p1==='a1' && st.pairings.A[0].p2==='a2', 'AC1-2 先頭2名(a1,a2)で1卓（受付順）');
   assert(st.pairings.A[0].winner===null && st.pairings.A[0].lastModifiedBy==='auto', 'AC1-3 卓は {winner:null,lastModifiedBy:auto}（既存スキーマ）');
-  env.onClickAddOneTable('A');
+  addFirstTwo(env,'A');
   st = env._getState();
   assert(st.pairings.A.length===2, 'AC1-4 2回目の「1卓追加」で次の1卓を追加（合計2卓）');
   assert(st.pairings.A[1].p1==='a3' && st.pairings.A[1].p2==='a4', 'AC1-5 2回目は次の先頭2名(a3,a4)');
@@ -181,15 +193,12 @@ function fnBody(name){
   ];
   s2.classes[0].started=true; s2.started=true;
   env2._setState(s2);
-  env2.onClickAddOneTable('A');
+  addFirstTwo(env2,'A');
   const t2 = env2._getState().pairings.A;
   assert(t2.length===1 && t2[0].p1==='a1' && t2[0].p2==='a2', 'AC1-6 配列順が乱れていても entry_no 昇順の先頭2名(a1,a2)');
 
-  // confirm キャンセルでは作成しない（誤押下防止）
-  const env3 = loadEnv({confirm:false}); startedClass(env3,'A',[]);
-  env3.onClickAddOneTable('A');
-  assert(env3._getState().pairings.A.length===0, 'AC1-7 confirm キャンセルで1卓を作成しない');
-  assert(env3._confirmCalls.length===1, 'AC1-8 append 前に confirm を提示（誤押下防止）');
+  // AC1-7・AC1-8（confirm キャンセル・confirm の提示）: 「1卓追加」の確認ダイアログの検査だったので DEAD-CODE-798-S3A で削除。
+  //   同じ性質は「まとめて作成」側（test_progressive_pairing_p2.js の CONF5）が見ている。
 }
 
 // ============================================================
@@ -197,7 +206,7 @@ function fnBody(name){
 // ============================================================
 {
   const env = loadEnv(); startedClass(env,'A',[]);
-  env.onClickAddOneTable('A');
+  addFirstTwo(env,'A');
   const m = env._getState().pairings.A[0];
   const idsA = {a1:1,a2:1,a3:1,a4:1};
   assert(!!idsA[m.p1] && !!idsA[m.p2], 'AC2-1 1卓の両者ともクラスAの参加者（クラスまたぎなし）');
@@ -211,7 +220,7 @@ function fnBody(name){
 {
   // B=3名（奇数）を部分開始。1卓追加 → (b1,b2) 1卓、b3 は待機（未割当のまま）。
   const env = loadEnv(); startedClass(env,'B',[]);
-  env.onClickAddOneTable('B');
+  addFirstTwo(env,'B');
   const st = env._getState();
   assert(st.pairings.B.length===1, 'AC3-1 奇数3名でも「1卓追加」は1卓だけ（先頭2名）');
   assert(st.pairings.B[0].p1==='b1' && st.pairings.B[0].p2==='b2', 'AC3-2 先頭2名(b1,b2)で1卓');
@@ -223,7 +232,7 @@ function fnBody(name){
   assert(!b3InPairing, 'AC3-4 待機者 b3 は pairings に入らない（対局を作らない）');
   assert(st.results.B.length===0, 'AC3-5 待機者を不戦勝にしない（results は空のまま）');
   // 待機者が2人未満なら次は作れない（disabled 相当）: もう1卓追加しても b3 単独では作れない
-  env.onClickAddOneTable('B');
+  addFirstTwo(env,'B');
   assert(env._getState().pairings.B.length===1, 'AC3-6 残り1名（b3）では1卓を作れない（待機継続）');
 }
 
@@ -232,11 +241,11 @@ function fnBody(name){
 // ============================================================
 {
   const env = loadEnv(); startedClass(env,'A',[]);
-  env.onClickAddOneTable('A');   // (a1,a2)
+  addFirstTwo(env,'A');   // (a1,a2)
   const un1 = env.getUnassignedFirstRoundPlayers('A').map(function(p){return p.id;});
   assert(un1.indexOf('a1')<0 && un1.indexOf('a2')<0, 'AC4-1 作成済み a1,a2 は未手合い一覧から除外される');
   assert(un1.indexOf('a3')>=0 && un1.indexOf('a4')>=0, 'AC4-2 未作成 a3,a4 は未手合いに残る');
-  env.onClickAddOneTable('A');   // (a3,a4) — 再び a1,a2 を組まない
+  addFirstTwo(env,'A');   // (a3,a4) — 再び a1,a2 を組まない
   const all = env._getState().pairings.A;
   assert(all.length===2 && all[1].p1==='a3' && all[1].p2==='a4', 'AC4-3 2回目は a3,a4（a1,a2 を再度組まない）');
 
@@ -246,10 +255,10 @@ function fnBody(name){
 
   // 部分手合い中（results 空・卓あり・未割当>0）は再生成ボタンを隠す＝一括上書き経路を構造的に塞ぐ
   const env2 = loadEnv(); startedClass(env2,'A',[]);
-  env2.onClickAddOneTable('A');   // 1卓 + 未割当 a3,a4 残
+  addFirstTwo(env2,'A');   // 1卓 + 未割当 a3,a4 残
   assert(env2.shouldShowRegenerateButton('A')===false, 'AC5-2 部分手合い中（未割当>0）は再生成ボタンを非表示＝一括上書きを防ぐ');
   // 全員割当て後（未割当0）は由来を識別できないため表示に戻る（設計どおり・通常 round1 を壊さない）
-  env2.onClickAddOneTable('A');   // a3,a4 → 未割当0
+  addFirstTwo(env2,'A');   // a3,a4 → 未割当0
   assert(env2.getUnassignedFirstRoundPlayers('A').length===0, 'AC5-3 全員割当後は未手合い0');
   assert(env2.shouldShowRegenerateButton('A')===true, 'AC5-4 未割当0 は由来非依存で再生成ボタン表示（設計 §5.4.1）');
 }
@@ -269,14 +278,10 @@ function fnBody(name){
   const covered={}; for(let i=0;i<gp.length;i++){covered[gp[i].p1]=1;covered[gp[i].p2]=1;}
   assert(covered.a1&&covered.a2&&covered.a3&&covered.a4, 'AC6-2 generatePairing は全員を1卓ずつに含める（既存挙動）');
 
-  // NOCALL: onClickAddOneTable は旧開始関数（全員上書き経路）を呼ばない
-  const body = fnBody('onClickAddOneTable');
-  assert(body.indexOf('generatePairing')<0, 'AC6-3 onClickAddOneTable は generatePairing を呼ばない');
-  assert(body.indexOf('startTournamentForClass')<0 && body.indexOf('applyStartForCandidates')<0, 'AC6-4 onClickAddOneTable は startTournamentForClass/applyStartForCandidates を呼ばない');
-  assert(body.indexOf('appendFirstRoundPairs')>=0 && body.indexOf('buildFirstRoundPartialPairs')>=0, 'AC6-5 onClickAddOneTable は既存 append/builder に委譲する（追加のみ）');
+  // AC6-3〜AC6-5（onClickAddOneTable の本文の検査）: 関数ごと撤去したので DEAD-CODE-798-S3A で削除。
   // generatePairing 本体は append/逐次の語を含まない（無改変の確認）
   const gpBody = fnBody('generatePairing');
-  assert(gpBody.indexOf('onClickAddOneTable')<0 && gpBody.indexOf('appendFirstRoundPairs')<0, 'AC6-6 generatePairing 本体は逐次手合いの語を含まない（無改変）');
+  assert(gpBody.length>0 && gpBody.indexOf('appendFirstRoundPairs')<0 && gpBody.indexOf('buildFirstRoundPartialPairs')<0, 'AC6-6 generatePairing 本体は逐次手合いの語を含まない（無改変）');
 }
 
 // ============================================================
@@ -284,7 +289,7 @@ function fnBody(name){
 // ============================================================
 {
   const env = loadEnv(); startedClass(env,'B',[]);
-  env.onClickAddOneTable('B');   // (b1,b2) 1卓・b3 待機
+  addFirstTwo(env,'B');   // (b1,b2) 1卓・b3 待機
   const saved = env._ctx.localStorage.getItem(env.STORAGE_KEY);
   assert(!!saved, 'AC7-1 「1卓追加」は localStorage に保存される（save 経由）');
   const reloaded = env.normalizeState(JSON.parse(saved));
@@ -307,11 +312,11 @@ function fnBody(name){
   const s = env.normalizeState(fxState());
   s.classes[0].started=true; s.classes[1].started=true; s.started=true;
   env._setState(s);
-  env.onClickAddOneTable('A');
+  addFirstTwo(env,'A');
   let st = env._getState();
   assert(st.pairings.A.length===1, 'ISO1 A に1卓');
   assert(st.pairings.B.length===0 && st.results.B.length===0, 'ISO2 A の「1卓追加」は B に波及しない');
-  env.onClickAddOneTable('B');
+  addFirstTwo(env,'B');
   st = env._getState();
   assert(st.pairings.B.length===1 && st.pairings.A.length===1, 'ISO3 B の「1卓追加」後も A は1卓のまま（独立）');
 }
@@ -321,7 +326,7 @@ function fnBody(name){
 // ============================================================
 {
   // 未開始から startClassPartial で開始＋描画 → addTableBtn_A に click handler が bind される
-  // ①「1卓追加」UI 撤去（受付運用上ほぼ不要・奇数調整は③で代替）。ボタン非出力・未bind を確認（ハンドラ onClickAddOneTable は #274/AC 回帰資産として温存）。
+  // ①「1卓追加」UI 撤去（受付運用上ほぼ不要・奇数調整は③で代替）。ボタン非出力・未bind を確認（ハンドラ onClickAddOneTable も DEAD-CODE-798-S3A で撤去済み）。
   const env = loadEnv(); env._setState(env.normalizeState(fxState())); env.startClassPartial('A');
   const btn = env._ctx.document.getElementById('addTableBtn_A');
   assert(!(btn._listeners.click && btn._listeners.click.length>=1), 'BIND1 ①「1卓追加」ボタンは未bind（UI撤去）');
@@ -330,9 +335,9 @@ function fnBody(name){
   assert(secA.indexOf('addTableBtn_A')<0, 'BIND3 addTableBtn_A は非出力');
   // ②「まとめて」は健在・未手合い2名以上で有効
   assert(secA.indexOf('id="addAllTablesBtn_A"')>=0 && !/addAllTablesBtn_A[^>]*disabled/.test(secA), 'BIND4 ②まとめては残り未手合い2名以上で有効');
-  // 未手合い1名のとき ②まとめて は disabled（B に1卓作って b3 を1名残す。onClickAddOneTable は温存ハンドラ）
+  // 未手合い1名のとき ②まとめて は disabled（B に1卓作って b3 を1名残す）
   const env2 = loadEnv(); env2._setState(env2.normalizeState(fxState())); env2.startClassPartial('B');
-  env2.onClickAddOneTable('B'); // b1,b2 → b3 のみ残る
+  addFirstTwo(env2,'B'); // b1,b2 → b3 のみ残る
   const secB = env2.buildFirstRoundPartialSectionHtml('B');
   assert(/addAllTablesBtn_B[^>]*disabled/.test(secB), 'BIND5 未手合い1名のとき②まとめては disabled');
   // 既存の選択式ボタン(frpAddBtn_)は併置されたまま（純追加・既存導線を壊さない）
@@ -340,34 +345,18 @@ function fnBody(name){
 }
 
 // ============================================================
-// CONFIRM / REENTRY. 誤押下防止と二重 append 防止。
+// REENTRY. 2回続けて足しても同じ2名を二重に組まない。
 // ============================================================
 {
-  // confirm が1回提示され、本文に「追加します」「氏名」「変更されません」を含む
-  let msgSeen='';
-  const env = loadEnv({confirm:function(m){ msgSeen=m; return true; }}); startedClass(env,'A',[]);
-  env.onClickAddOneTable('A');
-  assert(env._confirmCalls.length===1, 'CONF1 append 前に confirm を1回提示');
-  assert(msgSeen.indexOf('追加します')>=0 && msgSeen.indexOf('架空太郎')>=0 && msgSeen.indexOf('変更されません')>=0, 'CONF2 confirm 文に件数・氏名・非破壊の明記');
-  // 「1卓追加」は先頭2名のみ＝leftover なし → confirm に待機者行を出さない
-  assert(msgSeen.indexOf('待機')<0, 'CONF3 「1卓追加」は先頭2名のみ（leftover なし）＝confirm に待機者行を出さない');
-
+  // CONF1〜CONF3（「1卓追加」の確認文）: DEAD-CODE-798-S3A で削除。確認文の作り（1組の場合）は test_scale_modal_001.js の SUM-E が見ている。
   // 連打: 4名で2回押すと2卓（同じ2名を二重に組まない）
   const env2 = loadEnv(); startedClass(env2,'A',[]);
-  env2.onClickAddOneTable('A');
-  env2.onClickAddOneTable('A');
+  addFirstTwo(env2,'A');
+  addFirstTwo(env2,'A');
   assert(env2._getState().pairings.A.length===2, 'RE1 連打で2卓（a1,a2)(a3,a4)＝同じ2名を二重に組まない');
 
-  // confirm 中の再入は in-flight guard で弾く（confirm は1回だけ）
-  let envRef;
-  const env3 = loadEnv({confirm:function(){
-    if(envRef && !envRef._didReenter){ envRef._didReenter=true; envRef.onClickAddOneTable('A'); }
-    return true;
-  }});
-  envRef = env3; startedClass(env3,'A',[]);
-  env3.onClickAddOneTable('A');
-  assert(env3._confirmCalls.length===1, 'RE2 再入防止: confirm 中の再呼び出しは in-flight guard で弾かれ confirm は1回だけ');
-  assert(env3._getState().pairings.A.length===1, 'RE2b 二重 append されず1卓のみ');
+  // RE2・RE2b（確認中の再入）: DEAD-CODE-798-S3A で削除。共有フラグの検査は test_cross_reentry_274.js と、
+  //   各導線の RE 系（test_progressive_pairing_p2.js RE1・RE2／test_frp_impl_003.js RE2・RE2b）に残る。
 }
 
 console.log('');
