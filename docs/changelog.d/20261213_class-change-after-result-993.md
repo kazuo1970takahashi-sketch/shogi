@@ -4,7 +4,8 @@
 - **修正**（作者裁定 2026-12-13・案A）:
   - `classChangeBlockReason(playerId, oldCls, state)`（純関数）を追加。元クラスの「現在の組み合わせに入っている」「確定済みの回戦に対局がある」のどちらかなら理由を返す。
   - `changePlayerClass` は、理由があれば何も変更せず `{success:false, error:'in_current_pairing'|'has_results'}` を返す。
-  - `handlePastParticipantClassAdd`（画面の入口は 2 つともここを通る）は、「変更しますか?」の確認を出す前に、止めた理由と次の行動を 1 つ示して止める（`buildClassChangeBlockedMessage`）。組み合わせに居るとき＝その対局の「変更」／結果があるとき＝「大会進行データをリセット」。
+  - 止めた理由は、押したシート（「名簿から受付」のシート／参加者カードの「⋯ 編集」シート）の中のスロットに出す（STYLE-GUIDE §3 N5＝発生元の面・`role="alert"`・danger 面色・見出し語「⚠ クラスを変更できません」＋次の行動を 1 つ）。シートは閉じず、「変更しますか?」の確認も別のダイアログも出さない。スロットは開いた時点では空・非表示。組み合わせに居るとき＝その対局の「変更」／結果があるとき＝「大会進行データをリセット」（`buildClassChangeBlockedSlotHtml` / `showClassChangeBlockedInSheet` / `buildClassChangeBlockedMessage`）。Codex 1 巡目 P2（汎用ダイアログ＋`showMsg` では N5 の器にならない）を受けてこの形にした。
+  - `handlePastParticipantClassAdd` にも同じ判定を残す（別経路から呼ばれたときの最後の網。確認を出す前に止め、`#reg-msg` に理由を残す）。
   - 保険: `renderTournament` の対戦済み一覧づくりで、参加者一覧に居ない id を読み飛ばす（`generatePairing` の同じ箇所と同じ形）。修正前に壊れたまま残っているデータを開いても、対局管理が止まらない。
 - **変えていないもの**: 開始前のクラス・部分開始の待機者（まだ誰とも当たっていない人）のクラス変更は従来どおり。同じクラスを押したときの通知、未登録・不正クラスのエラー名も従来どおり。壊れたデータの自動修復はしない（再読込時に行が落ちる既存の動きは無改変）。
-- テスト: `test/test_class_change_after_result_993.js`（56 件。純関数の真理値表・無変更の確認・確認を出さないこと・従来どおり通す場合・文言と案内先の語の実在・保険）／`test/e2e/class_change_after_result_993.e2e.js`（実ブラウザ 17 件。修正前の版では 12 件が赤）／変異 6 種（入口のガード・本体のガード・保険・組み合わせ判定・結果判定・p2 側の判定）をそれぞれ外すと赤になることを確認。`test_class_variable_002.js`・`test_guest_tournament_001.js` は `changePlayerClass` を依存関数ごと名前で抜き出しているため、依存リストに `classChangeBlockReason` を足した（命題は無変更）。
+- テスト: `test/test_class_change_after_result_993.js`（71 件。純関数の真理値表・無変更の確認・シート内スロット・確認を出さないこと・従来どおり通す場合・文言と案内先の語の実在・保険）／`test/e2e/class_change_after_result_993.e2e.js`（実ブラウザ 27 件。2 つの入口とも、理由が画面内に収まり隠れていないことまで測る）／変異 8 種（2 つのシートの判定・最後の網・本体のガード・保険・組み合わせ判定・結果判定・p2 側の判定）をそれぞれ外すと赤になることを確認。`test_class_variable_002.js`・`test_guest_tournament_001.js` は `changePlayerClass` を依存関数ごと名前で抜き出しているため、依存リストに `classChangeBlockReason` を足した（命題は無変更）。

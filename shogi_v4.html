@@ -3372,6 +3372,30 @@ function buildClassChangeBlockedMessage(memberName,oldCls,reason){
   return who+'には '+oldCls+'クラス で'+((reason&&reason.count)||0)+'試合分の勝敗結果があるため、クラスを変更できません。\n\n'
     +'クラスを変えてやり直すときは、先に「大会進行データをリセット」を実行してください（参加者一覧は残ります）。';
 }
+// CLASS-CHANGE-AFTER-RESULT-001 (#993): 止めた理由（N5）は、押したシートの中のスロットに出す（STYLE-GUIDE §3 N5・§3.2）。
+//   シートを開いた時点では空・非表示（まだ押していない段階で danger を出さない）。色は .chg-err と同じ値（新色なし）。
+function buildClassChangeBlockedSlotHtml(){
+  return '<div class="cls-chg-blocked" role="alert" aria-live="assertive" hidden style="margin:0 0 12px;padding:8px 10px;border-radius:6px;font-size:15px;line-height:1.5;background:#fdecea;color:#a50e0e;border:1px solid #d93025"></div>';
+}
+// 止めるべきならシート内スロットに理由を出して true（シートは閉じない・確認も出さない）。止めないなら false。
+function showClassChangeBlockedInSheet(sheet,memberId,cls){
+  if(!sheet||!sheet.querySelector)return false;
+  var arr=(state&&state.players&&Array.isArray(state.players[cls]))?state.players[cls]:[];
+  var pl=null;
+  for(var i=0;i<arr.length;i++){ if(arr[i]&&arr[i].member_id===memberId){pl=arr[i];break;} }
+  if(!pl)return false;
+  var reason=classChangeBlockReason(pl.id,cls,state);
+  if(!reason)return false;
+  var blkSlot=sheet.querySelector('.cls-chg-blocked');
+  if(!blkSlot)return false;
+  blkSlot.innerHTML='<strong style="display:block;margin-bottom:2px">\u26a0 クラスを変更できません</strong>'
+    +'<span style="white-space:pre-line;overflow-wrap:anywhere">'+escapeHtml(buildClassChangeBlockedMessage(pl.name,cls,reason).replace('\n\n','\n'))+'</span>';
+  blkSlot.hidden=false;
+  // 小さい画面でシートが画面より高くなっても「キャンセル」まで届くよう、止めたときだけシートの箱をスクロール可能にする（理由は先頭に出る）。
+  var box=blkSlot.parentNode;
+  if(box&&box.style){ box.style.maxHeight='100%'; box.style.overflowY='auto'; box.scrollTop=0; }
+  return true;
+}
 
 // A-4.3 §3.1: 既登録 player のクラスを変更する純粋関数。
 // state.players[oldCls] から削除し、state.players[newCls] に同 id で再追加。
@@ -4077,6 +4101,7 @@ function openPpDenseActionSheet(memberId,currentCls){
   var html='<div style="background:#fff;border-radius:12px;padding:20px;width:100%;max-width:320px">';
   html+='<div style="font-size:15px;font-weight:600;color:#1F3864;margin-bottom:4px">'+escapeHtml(name)+'</div>';
   html+='<div style="font-size:15px;color:#666;margin-bottom:12px">受付済（'+escapeHtml(ppDenseClsName(currentCls))+'）</div>';
+  html+=buildClassChangeBlockedSlotHtml();
   // 変更先候補は ppDenseSelectableClasses()＝全クラス（CLASS-VARIABLE-002 #768 で CV-2 実装済み・changePlayerClass も全クラス受理）。
   var list=ppDenseSelectableClasses();
   for(var ci=0;ci<list.length;ci++){
@@ -4094,7 +4119,7 @@ function openPpDenseActionSheet(memberId,currentCls){
   function closeSheet(){ var m=document.getElementById('pp-dense-sheet'); if(m&&m.remove)m.remove(); }
   var chBtns=modal.querySelectorAll('.pp-sheet-change');
   for(var bi=0;bi<chBtns.length;bi++){
-    chBtns[bi].addEventListener('click',(function(c){return function(){ closeSheet(); handlePastParticipantClassAdd(memberId,c); };})(chBtns[bi].getAttribute('data-cls')));
+    chBtns[bi].addEventListener('click',(function(c){return function(){ if(showClassChangeBlockedInSheet(modal,memberId,currentCls))return; closeSheet(); handlePastParticipantClassAdd(memberId,c); };})(chBtns[bi].getAttribute('data-cls')));
   }
   var rmBtn=document.getElementById('pp-sheet-remove');
   if(rmBtn)rmBtn.addEventListener('click',function(){
@@ -4243,8 +4268,8 @@ function handlePastParticipantClassAdd(memberId,cls){
     var _chgBlk=classChangeBlockReason(existingPid,existingCls,state);
     if(_chgBlk){
       var _chgBlkMsg=buildClassChangeBlockedMessage(memberName,existingCls,_chgBlk);
+      // 通常はシート内スロット（showClassChangeBlockedInSheet）が先に止める。ここは別経路から呼ばれたときの最後の網。
       showMsg(_chgBlkMsg,'err');
-      appAlert(_chgBlkMsg);
       return;
     }
     // IN-APP-MODAL-001 (#606): native confirm→appConfirm（挙動同値=OK続行/取消中断）。変更操作ゆえ danger 無し(Enter=OK 維持)。
@@ -7393,6 +7418,7 @@ function openPlayerEditSheet(playerId,cls){
   var html='<div style="background:#fff;border-radius:12px;padding:20px;width:100%;max-width:320px">';
   html+='<div style="font-size:15px;font-weight:600;color:#1F3864;margin-bottom:4px">'+escapeHtml(p.name||'')+'</div>';
   html+='<div style="font-size:15px;color:#666;margin-bottom:12px">'+escapeHtml(clsName)+' '+escapeHtml(entryNoOf(cls,p.id))+'・'+escapeHtml(fee===0?'無料':fee.toLocaleString()+'円')+'</div>';
+  html+=buildClassChangeBlockedSlotHtml();
   html+='<button type="button" id="pes-name" style="display:block;width:100%;text-align:left;margin-bottom:8px;min-height:44px;border:1px solid #2E75B6;color:#2E75B6;background:#fff;border-radius:8px;padding:8px 12px;font-size:15px;cursor:pointer">✏️ 名前を編集</button>';
   html+='<button type="button" id="pes-yomi" style="display:block;width:100%;text-align:left;margin-bottom:8px;min-height:44px;border:1px solid #2E75B6;color:#2E75B6;background:#fff;border-radius:8px;padding:8px 12px;font-size:15px;cursor:pointer">ふりがなを編集</button>';
   // PLAYER-SWAP-002 (#763・案B): 差し替えを独立ボタン化。editPlayer の同名 early-return により
@@ -7441,7 +7467,7 @@ function openPlayerEditSheet(playerId,cls){
   });
   var chBtns=modal.querySelectorAll('.pes-change');
   for(var bi=0;bi<chBtns.length;bi++){
-    chBtns[bi].addEventListener('click',(function(c,mid){return function(){ closeSheet(); handlePastParticipantClassAdd(mid,c); };})(chBtns[bi].getAttribute('data-cls'),p.member_id));
+    chBtns[bi].addEventListener('click',(function(c,mid){return function(){ if(showClassChangeBlockedInSheet(modal,mid,cls))return; closeSheet(); handlePastParticipantClassAdd(mid,c); };})(chBtns[bi].getAttribute('data-cls'),p.member_id));
   }
   var wdBtn2=document.getElementById('pes-withdraw');
   if(wdBtn2)wdBtn2.addEventListener('click',function(){ closeSheet(); toggleWithdrawn(playerId,cls); });

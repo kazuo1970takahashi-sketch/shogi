@@ -11,7 +11,8 @@
 //   何を固定するか:
 //     B. classChangeBlockReason（純関数）の真理値表
 //     C. changePlayerClass が、止めるべきときに **何も変更せず** 理由を返す
-//     H. handlePastParticipantClassAdd が、確認を出す前に理由を示して止める（確認は出ない・保存も走らない）
+//     S. 押したシートの中のスロットに理由を出して止める（STYLE-GUIDE §3 N5＝発生元の面・role=alert・danger 面色）
+//     H. handlePastParticipantClassAdd（最後の網）も、確認を出す前に止める（確認もダイアログも出ない・保存も走らない）
 //     K. 止めない場合（開始前・部分開始の待機者）は従来どおり変更できる
 //     M. 文言（止めた理由＋次の行動を 1 つ）と、案内している UI の語が実在すること
 //     D. 保険: 結果に居ない id が残っていても renderTournament が例外を出さない
@@ -24,7 +25,7 @@ const path = require('path');
 const { loadApp, readHtml } = require(path.join(__dirname, 'lib', 'app_harness.js'));
 
 const TARGET = process.argv[2] || 'shogi_v4.html';
-const EXPECTED_CHECKS = 56;   // 実行本数の下限（assertion が走らないまま緑になるのを防ぐ）
+const EXPECTED_CHECKS = 71;   // 実行本数の下限（assertion が走らないまま緑になるのを防ぐ）
 const RAW = readHtml(TARGET);
 
 let pass = 0, fail = 0;
@@ -138,27 +139,64 @@ function boot(kind) {
   return { app: app, log: log, saves: saves };
 }
 {
+  // 画面の通常経路ではシート（S セクション）が先に止める。ここは別経路から呼ばれたときの最後の網。
   const { app, log, saves } = boot('round2');
   const before = JSON.stringify(app.state);
   const masterBefore = app.localStorage.getItem(app.ctx.BRANCH_MASTER_KEY);
   app.call('handlePastParticipantClassAdd', 'm5', 'B');
-  assert(log.alerts.length === 1, 'H1 結果がある人（m5）の変更は、止めた理由をアプリ内モーダルで 1 回出す');
-  assert(log.confirms.length === 0, 'H2 「変更しますか?」の確認は出さない（確認の前に止める）');
+  assert(log.confirms.length === 0, 'H1 結果がある人（m5）には「変更しますか?」の確認を出さない（確認の前に止める）');
+  assert(log.alerts.length === 0, 'H2 汎用ダイアログ（appAlert）も出さない（STYLE-GUIDE §3 N5）');
   assert(JSON.stringify(app.state) === before, 'H3 state は 1 文字も変わらない');
   assert(app.localStorage.getItem(app.ctx.BRANCH_MASTER_KEY) === masterBefore, 'H4 名簿も変わらない');
   assert(saves.length === 0, 'H5 保存（save）は走らない');
-  assert(log.msgs.length >= 1 && log.msgs[0].k === 'err' && log.msgs[0].t === (log.alerts[0] || '(なし)'), 'H6 同じ文言を #reg-msg にも err で残す（showMsg）');
-  const a0 = log.alerts[0] || '';
-  assert(a0.indexOf('架空5郎さん') >= 0 && a0.indexOf('Aクラス') >= 0 && a0.indexOf('1試合分の勝敗結果') >= 0, 'H7 文言に 氏名・元クラス・試合数 が入る');
-  assert(a0.indexOf('クラスを変更できません') >= 0, 'H8 見出し語「クラスを変更できません」が入る');
+  const m0 = (log.msgs[0] || { t: '', k: '' });
+  assert(log.msgs.length === 1 && m0.k === 'err', 'H6 理由を #reg-msg に err で残す（showMsg）');
+  assert(m0.t.indexOf('架空5郎さん') >= 0 && m0.t.indexOf('Aクラス') >= 0 && m0.t.indexOf('1試合分の勝敗結果') >= 0, 'H7 文言に 氏名・元クラス・試合数 が入る');
+  assert(m0.t.indexOf('クラスを変更できません') >= 0, 'H8 見出し語「クラスを変更できません」が入る');
 }
 {
   const { app, log, saves } = boot('round2');
   const before = JSON.stringify(app.state);
   app.call('handlePastParticipantClassAdd', 'm1', 'B');
-  assert(log.alerts.length === 1 && log.confirms.length === 0, 'H9 組み合わせに居る人（m1）も、確認を出さずに止める');
-  assert((log.alerts[0] || '').indexOf('現在の組み合わせに入っている') >= 0, 'H10 理由は「現在の組み合わせに入っている」');
+  assert(log.alerts.length === 0 && log.confirms.length === 0, 'H9 組み合わせに居る人（m1）も、確認もダイアログも出さずに止める');
+  assert(((log.msgs[0] || {}).t || '').indexOf('現在の組み合わせに入っている') >= 0, 'H10 理由は「現在の組み合わせに入っている」');
   assert(JSON.stringify(app.state) === before && saves.length === 0, 'H11 state 不変・保存なし');
+}
+
+// ======================================================================== S: シート内スロット（N5・発生元の面に出す）
+{
+  const { app } = boot('round2');
+  const show = app.fn('showClassChangeBlockedInSheet');
+  function fakeSheet() {
+    const box = { style: {}, scrollTop: 99 };
+    const slot = { hidden: true, innerHTML: '', parentNode: box };
+    return { slot: slot, box: box, querySelector: function (sel) { return sel === '.cls-chg-blocked' ? slot : null; } };
+  }
+  let sh = fakeSheet();
+  assert(show(sh, 'm5', 'A') === true, 'S1 結果がある人（m5）→ true（呼び出し側はシートを閉じない）');
+  assert(sh.slot.hidden === false, 'S2 スロットを表示する');
+  assert(sh.slot.innerHTML.indexOf('<strong') === 0 && sh.slot.innerHTML.indexOf('⚠ クラスを変更できません</strong>') > 0, 'S3 見出し語「⚠ クラスを変更できません」を先頭に添える（色だけに意味を載せない）');
+  assert(sh.slot.innerHTML.indexOf('架空5郎さんには Aクラス で1試合分の勝敗結果') > 0 && sh.slot.innerHTML.indexOf('「大会進行データをリセット」') > 0, 'S4 理由と次の行動が入る');
+  assert(sh.box.style.maxHeight === '100%' && sh.box.style.overflowY === 'auto' && sh.box.scrollTop === 0, 'S5 止めたときだけ箱をスクロール可能にし、先頭（理由）を見せる');
+  sh = fakeSheet();
+  assert(show(sh, 'm1', 'A') === true && sh.slot.innerHTML.indexOf('現在の組み合わせに入っている') > 0, 'S6 組み合わせに居る人（m1）→ true・理由は組み合わせ');
+  // 氏名は escape される
+  app.state.players.A[4].name = '架空<b>5';
+  sh = fakeSheet(); show(sh, 'm5', 'A');
+  assert(sh.slot.innerHTML.indexOf('架空&lt;b&gt;5さん') > 0 && sh.slot.innerHTML.indexOf('架空<b>5') < 0, 'S7 氏名は escape して入れる');
+  const p = boot('partial');
+  sh = fakeSheet();
+  assert(p.app.call('showClassChangeBlockedInSheet', sh, 'm3', 'A') === false && sh.slot.hidden === true && sh.slot.innerHTML === '', 'S8 待機者（m3）→ false・スロットは触らない');
+  assert(p.app.call('showClassChangeBlockedInSheet', sh, 'nope', 'A') === false, 'S9 そのクラスに居ない会員 → false');
+  assert(p.app.call('showClassChangeBlockedInSheet', null, 'm1', 'A') === false, 'S10 シートが無い → false（例外を出さない）');
+  // スロットの器
+  const slotHtml = app.call('buildClassChangeBlockedSlotHtml');
+  assert(/role="alert"/.test(slotHtml) && / hidden /.test(slotHtml), 'S11 スロットは role="alert"・初期は hidden（押す前に danger を出さない）');
+  assert(slotHtml.indexOf('background:#fdecea') > 0 && slotHtml.indexOf('color:#a50e0e') > 0 && slotHtml.indexOf('border:1px solid #d93025') > 0, 'S12 danger 面色（STYLE-GUIDE §1 の登録値・新色なし）');
+  // 2 つのシートとも「スロットを持ち、閉じる前に判定する」
+  assert(RAW.split('html+=buildClassChangeBlockedSlotHtml();').length - 1 === 2, 'S13 スロットは 2 つのシート（名簿から受付／⋯ 編集）の両方にある');
+  assert(RAW.indexOf('if(showClassChangeBlockedInSheet(modal,memberId,currentCls))return; closeSheet(); handlePastParticipantClassAdd(memberId,c);') > 0, 'S14 「名簿から受付」のシートは、閉じる前に判定して止める');
+  assert(RAW.indexOf('if(showClassChangeBlockedInSheet(modal,mid,cls))return; closeSheet(); handlePastParticipantClassAdd(mid,c);') > 0, 'S15 「⋯ 編集」のシートも、閉じる前に判定して止める');
 }
 {
   const { app, log } = boot('partial');
@@ -197,8 +235,8 @@ function boot(kind) {
 
 // ======================================================================== R: 入口が 2 つとも同じ関数を通ること（到達可能性）
 {
-  assert(/\.pp-sheet-change'\);[\s\S]{0,200}handlePastParticipantClassAdd\(memberId,c\)/.test(RAW), 'R1 「名簿から受付」のシート（.pp-sheet-change）は handlePastParticipantClassAdd を呼ぶ');
-  assert(/\.pes-change'\);[\s\S]{0,260}handlePastParticipantClassAdd\(mid,c\)/.test(RAW), 'R2 参加者カードの「⋯ 編集」シート（.pes-change）も handlePastParticipantClassAdd を呼ぶ');
+  assert(/\.pp-sheet-change'\);[\s\S]{0,300}handlePastParticipantClassAdd\(memberId,c\)/.test(RAW), 'R1 「名簿から受付」のシート（.pp-sheet-change）は handlePastParticipantClassAdd を呼ぶ');
+  assert(/\.pes-change'\);[\s\S]{0,360}handlePastParticipantClassAdd\(mid,c\)/.test(RAW), 'R2 参加者カードの「⋯ 編集」シート（.pes-change）も handlePastParticipantClassAdd を呼ぶ');
   const calls = RAW.split('changePlayerClass(memberId,cls,master,state').length - 1;
   assert(calls === 1, 'R3 画面から changePlayerClass を呼ぶのは handlePastParticipantClassAdd の 1 箇所だけ（実測 ' + calls + '）');
 }
