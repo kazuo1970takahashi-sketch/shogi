@@ -39,7 +39,7 @@ const fs = require('fs');
 const { chromium } = require('playwright');
 
 function parseArgs(argv) {
-  const a = { files: [], seeds: [1, 20], steps: 160, out: null, verbose: false, viewport: { width: 414, height: 896 } };
+  const a = { files: [], seeds: [1, 20], steps: 160, out: null, verbose: false, stripHidden: [], viewport: { width: 414, height: 896 } };
   for (let i = 2; i < argv.length; i++) {
     const x = argv[i];
     if (x === '--seeds') { const m = /^(\d+)-(\d+)$/.exec(argv[++i] || ''); if (!m) return null; a.seeds = [Number(m[1]), Number(m[2])]; }
@@ -47,6 +47,7 @@ function parseArgs(argv) {
     else if (x === '--out') { a.out = argv[++i]; }
     else if (x === '--viewport') { const m = /^(\d+)x(\d+)$/.exec(argv[++i] || ''); if (!m) return null; a.viewport = { width: Number(m[1]), height: Number(m[2]) }; }
     else if (x === '--verbose') { a.verbose = true; }
+    else if (x === '--strip-hidden') { const c = argv[++i] || ''; if (!/^[A-Za-z0-9_-]+$/.test(c)) return null; a.stripHidden.push(c); }
     else if (x.startsWith('--')) return null;
     else a.files.push(x);
   }
@@ -87,7 +88,11 @@ function initScript(opt) {
   var cs = 777;
   try {
     crypto.getRandomValues = function (arr) { for (var i = 0; i < arr.length; i++) { cs = (cs * 1103515245 + 12345) % 2147483648; arr[i] = cs % 256; } return arr; };
-    crypto.randomUUID = function () { cs = (cs * 1103515245 + 12345) % 2147483648; var h = ('000000000000' + cs.toString(16)).slice(-12); return '00000000-0000-4000-8000-' + h; };
+    // アプリの generateMemberId は UUID からハイフンを除いた「先頭 12 文字」を会員 ID に使う。
+    //   固定するのは乱数の種だけで、先頭の桁も毎回変える（末尾だけ変えると全員が同じ ID になり、
+    //   2 人目以降の名簿登録が衝突で失敗する＝名簿反映の流れを試せなくなる。Codex P2・2026-12-13）。
+    var hx = function (n) { cs = (cs * 1103515245 + 12345) % 2147483648; return ('00000000' + cs.toString(16)).slice(-n); };
+    crypto.randomUUID = function () { return hx(8) + '-' + hx(4) + '-4' + hx(3) + '-8' + hx(3) + '-' + hx(6) + hx(6); };
   } catch (e) { /* 置き換えられない環境では素のまま */ }
   window.__eq = { log: [], answers: [], ai: 0 };
   function fnv(str) { var h = 2166136261; for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = (h * 16777619) >>> 0; } return h.toString(16); }
@@ -244,14 +249,23 @@ function opCall(arg) {
       case 'appendFirst': onClickAppendFirstRound(cls); return 'appendFirst:' + cls;
       case 'bulkOpen': openBulkEntryFullscreen(); return 'bulkOpen';
       case 'help': openHelpModal(['reg', 'tournament', 'result', 'master', 'history'][Math.floor(arg.r2 * 5)]); return 'help';
-      case 'closeModals': { var ks = 0; ['app-modal', 'chg-modal', 'edit-past-modal', 'backup-modal', 'help-modal', 'bulk-edit-modal'].forEach(function (id) { var e3 = document.getElementById(id); if (e3) { e3.remove(); ks++; } }); return 'closeModals:' + ks; }
+      case 'closeModals': { var ks = 0; /* 確認ダイアログは先に「キャンセル」で畳む。DOM だけ消すと、アプリ側の後始末（二重実行防止フラグの解除など）が走らず、以降の操作が空振りになる（Codex P2・2026-12-13） */ try { for (var gk = 0; gk < 5 && typeof __resolveAppModal === 'function' && __resolveAppModal(false); gk++) { ks++; } } catch (eR) {} ['app-modal', 'chg-modal', 'edit-past-modal', 'backup-modal', 'help-modal', 'bulk-edit-modal'].forEach(function (id) { var e3 = document.getElementById(id); if (e3) { e3.remove(); ks++; } }); return 'closeModals:' + ks; }
     }
     return 'unknown';
   } catch (e) { return 'threw:' + String(e && e.message); }
 }
 
 // ---- ページ内: 1 操作後の指紋 ----
-function digest() {
+function digest(strip) {
+  // --strip-hidden <class>: 「その class を持ち、かつ hidden の要素」を比較から外す（意図して足した、見えない空の器のため）。
+  //   表示された（hidden でない）ものは外さない＝見える違いは必ず数える。
+  var html = function (c) {
+    if (!strip || !strip.length) return c.outerHTML;
+    var sel = strip.map(function (k) { return '.' + k + '[hidden]'; }).join(',');
+    if (!c.querySelector(sel)) return c.outerHTML;
+    var cl = c.cloneNode(true); var xs = cl.querySelectorAll(sel); for (var q = 0; q < xs.length; q++) xs[q].parentNode.removeChild(xs[q]);
+    return cl.outerHTML;
+  };
   var f = window.__eq.fnv, o = { ls: {}, dom: [], vals: '', log: '', title: document.title };
   try { var keys = Object.keys(localStorage).sort(); for (var i = 0; i < keys.length; i++) o.ls[keys[i]] = f(String(localStorage.getItem(keys[i]))); } catch (e) { o.ls = 'err'; }
   try { var sk = Object.keys(sessionStorage).sort(); o.ss = f(sk.map(function (k) { return k + '=' + sessionStorage.getItem(k); }).join('\n')); } catch (e) {}
@@ -260,7 +274,7 @@ function digest() {
     var ch = roots[ri].children;
     for (var j = 0; j < ch.length; j++) {
       var c = ch[j]; if (c.tagName === 'SCRIPT' || c.tagName === 'STYLE') continue;
-      o.dom.push(c.tagName + '#' + (c.id || '') + ':' + f(c.outerHTML));
+      o.dom.push(c.tagName + '#' + (c.id || '') + ':' + f(html(c)));
     }
   }
   var v = [], fs = document.querySelectorAll('input, select, textarea, details');
@@ -270,10 +284,19 @@ function digest() {
   o.hash = location.hash;
   return JSON.stringify(o);
 }
-function dumpDetail() {
+function dumpDetail(strip) {
+  // --strip-hidden <class>: 「その class を持ち、かつ hidden の要素」を比較から外す（意図して足した、見えない空の器のため）。
+  //   表示された（hidden でない）ものは外さない＝見える違いは必ず数える。
+  var html = function (c) {
+    if (!strip || !strip.length) return c.outerHTML;
+    var sel = strip.map(function (k) { return '.' + k + '[hidden]'; }).join(',');
+    if (!c.querySelector(sel)) return c.outerHTML;
+    var cl = c.cloneNode(true); var xs = cl.querySelectorAll(sel); for (var q = 0; q < xs.length; q++) xs[q].parentNode.removeChild(xs[q]);
+    return cl.outerHTML;
+  };
   var o = { ls: {}, dom: {}, log: window.__eq.log.slice(-12) };
   try { Object.keys(localStorage).forEach(function (k) { o.ls[k] = String(localStorage.getItem(k)); }); } catch (e) {}
-  [document.head, document.body].forEach(function (root) { for (var j = 0; j < root.children.length; j++) { var c = root.children[j]; if (c.tagName === 'SCRIPT' || c.tagName === 'STYLE') continue; o.dom[c.tagName + '#' + (c.id || '') + '@' + j] = c.outerHTML; } });
+  [document.head, document.body].forEach(function (root) { for (var j = 0; j < root.children.length; j++) { var c = root.children[j]; if (c.tagName === 'SCRIPT' || c.tagName === 'STYLE') continue; o.dom[c.tagName + '#' + (c.id || '') + '@' + j] = html(c); } });
   return o;
 }
 
@@ -353,7 +376,7 @@ async function openPage(browser, file, opt) {
   return { ctx, page, errs, stacks, url };
 }
 
-async function runSeed(browser, files, seed, steps, verbose, viewport) {
+async function runSeed(browser, files, seed, steps, verbose, viewport, stripHidden) {
   const { plan, opt } = buildScript(seed, steps);
   opt.viewport = viewport;
   const P = await Promise.all(files.map((f) => openPage(browser, f, opt)));
@@ -390,17 +413,21 @@ async function runSeed(browser, files, seed, steps, verbose, viewport) {
       // 時刻とタイマーは固定だが、遮断したネットワーク要求の失敗通知だけは実時間で届く。
       //   2 つの版で届く順が前後しうるので、少し待ってから比べ、違っていたら落ち着くまで数回待ち直す
       //   （本当の違いは待っても消えない）。
-      const settle = async (ms) => { await new Promise((r) => setTimeout(r, ms)); await Promise.all(P.map((p) => p.page.clock.runFor(400))); };
-      await settle(15);
-      let dg = await Promise.all(P.map((p) => p.page.evaluate(digest)));
-      for (let retry = 0; retry < 8 && dg[0] !== dg[1]; retry++) { await settle(250); dg = await Promise.all(P.map((p) => p.page.evaluate(digest))); }
+      //   待ち直しでは **アプリ内の時計を進めない**。進めると、表示時間の長さのような「時間に関わる違い」が
+      //   待っているうちに消えて一致に見えてしまう（Codex P2・2026-12-13）。時計を進めるのは 1 操作につき 1 回・同じ量だけ。
+      const realWait = (ms) => new Promise((r) => setTimeout(r, ms));
+      await realWait(40);
+      await Promise.all(P.map((p) => p.page.clock.runFor(400)));
+      await realWait(15);
+      let dg = await Promise.all(P.map((p) => p.page.evaluate(digest, stripHidden)));
+      for (let retry = 0; retry < 8 && dg[0] !== dg[1]; retry++) { await realWait(250); dg = await Promise.all(P.map((p) => p.page.evaluate(digest, stripHidden))); }
       trace.push(desc);
       if (P[0].errs.length > errSeen) { for (let ei = errSeen; ei < P[0].errs.length; ei++) errAt.push({ step: si, after: desc, message: P[0].errs[ei], stack: P[0].stacks[ei] }); errSeen = P[0].errs.length; }
       if (verbose) console.log('  [' + seed + ':' + si + '] ' + desc);
       result.steps = si + 1;
       const errEq = JSON.stringify(P[0].errs) === JSON.stringify(P[1].errs);
       if (dg[0] !== dg[1] || !errEq) {
-        const det = await Promise.all(P.map((p) => p.page.evaluate(dumpDetail)));
+        const det = await Promise.all(P.map((p) => p.page.evaluate(dumpDetail, stripHidden)));
         const where = [];
         const allLs = new Set([...Object.keys(det[0].ls), ...Object.keys(det[1].ls)]);
         allLs.forEach((k) => { if (det[0].ls[k] !== det[1].ls[k]) where.push({ where: 'localStorage:' + k, diff: firstDiff(String(det[0].ls[k]), String(det[1].ls[k])) }); });
@@ -425,9 +452,11 @@ async function runSeed(browser, files, seed, steps, verbose, viewport) {
     // どこまで進んだかの記録（基準側の最終状態から）。比較には使わない。
     result.final = await P[0].page.evaluate(() => {
       try {
-        const o = { players: 0, classes: 0, started: 0, rounds: 0, withdrawn: 0, logN: window.__eq.log.length, blobs: window.__eq.log.filter((x) => x.startsWith('blob:')).length, alerts: window.__eq.log.filter((x) => x.startsWith('alert:')).length, archive: 0, master: 0 };
+        const o = { players: 0, classes: 0, started: 0, rounds: 0, withdrawn: 0, logN: window.__eq.log.length, blobs: window.__eq.log.filter((x) => x.startsWith('blob:')).length, alerts: window.__eq.log.filter((x) => x.startsWith('alert:')).length, archive: 0, master: 0, masterIds: 0, flagStuck: false };
         (state.classes || []).forEach((c) => { o.classes++; if (c.started) o.started++; const ps = (state.players && state.players[c.id]) || []; o.players += ps.length; ps.forEach((p) => { if (p.withdrawn) o.withdrawn++; }); o.rounds = Math.max(o.rounds, ((state.results && state.results[c.id]) || []).length); });
-        try { o.master = (JSON.parse(localStorage.getItem('shogi_branch_master') || '{}').members || []).length; } catch (e) {}
+        try { var mm = (JSON.parse(localStorage.getItem('shogi_branch_master') || '{}').members || []); o.master = mm.length; var seen = {}; mm.forEach(function (x) { seen[x.id] = 1; }); o.masterIds = Object.keys(seen).length; } catch (e) {}
+        // 道具の自己点検: 確認ダイアログが出ていないのに 1 局目追加の二重実行防止フラグが立ったまま＝道具が後始末を飛ばした印
+        try { o.flagStuck = (typeof firstRoundAppendInFlight !== 'undefined' && firstRoundAppendInFlight === true && !document.getElementById('app-modal')); } catch (e) {}
         return o;
       } catch (e) { return { err: String(e && e.message) }; }
     });
@@ -437,14 +466,14 @@ async function runSeed(browser, files, seed, steps, verbose, viewport) {
 
 (async () => {
   const a = parseArgs(process.argv);
-  if (!a) { console.error('使い方: node test/tools/equivalence_monkey.js <基準.html> <対象.html> [--seeds 1-50] [--steps 160] [--viewport 414x896] [--out 結果.json] [--verbose]'); process.exit(2); }
+  if (!a) { console.error('使い方: node test/tools/equivalence_monkey.js <基準.html> <対象.html> [--seeds 1-50] [--steps 160] [--viewport 414x896] [--out 結果.json] [--strip-hidden <class>] [--verbose]'); process.exit(2); }
   for (const f of a.files) if (!fs.existsSync(f)) { console.error('ファイルが無い: ' + f); process.exit(2); }
   const browser = await chromium.launch(process.env.PW_CHROME ? { executablePath: process.env.PW_CHROME } : {});
   const results = []; let bad = 0, flaky = 0, totalSteps = 0; const kinds = {};
   const t0 = Date.now();
   for (let seed = a.seeds[0]; seed <= a.seeds[1]; seed++) {
     let r;
-    try { r = await runSeed(browser, a.files, seed, a.steps, a.verbose, a.viewport); }
+    try { r = await runSeed(browser, a.files, seed, a.steps, a.verbose, a.viewport, a.stripHidden); }
     catch (e) { r = { seed, ok: false, kind: 'harness-error', detail: String(e && e.message), steps: 0 }; }
     if (!r.ok) {
       // 違いが出た seed は 2 回流し直す。本当の違いは操作列が同じなら必ず再現する。
@@ -453,7 +482,7 @@ async function runSeed(browser, files, seed, steps, verbose, viewport) {
       const first = r; let reproduced = 0;
       for (let k = 0; k < 2; k++) {
         let r2;
-        try { r2 = await runSeed(browser, a.files, seed, a.steps, false, a.viewport); }
+        try { r2 = await runSeed(browser, a.files, seed, a.steps, false, a.viewport, a.stripHidden); }
         catch (e) { r2 = { ok: false, kind: 'harness-error', detail: String(e && e.message) }; }
         if (!r2.ok) reproduced++; else r = r2;
       }
