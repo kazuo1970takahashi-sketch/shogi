@@ -29,7 +29,7 @@ function cryptoStub(){
 }
 
 var DEPS_ADD = ['isSafeClassId','isValidEntryNo','reconcileEntryNos','nextEntryNoForClass','normalizePersonName','normalizeYomi','normalizeCity','normalizeMasterFeeFields','addPlayerFromMaster'];
-var DEPS_CHG = ['isSafeClassId','isValidEntryNo','reconcileEntryNos','nextEntryNoForClass','listClassIdsForMasterSync','changePlayerClass'];
+var DEPS_CHG = ['isSafeClassId','isValidEntryNo','reconcileEntryNos','nextEntryNoForClass','listClassIdsForMasterSync','classChangeBlockReason','changePlayerClass'];
 
 function fxStateABC(){
   return {
