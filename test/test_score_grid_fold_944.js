@@ -101,6 +101,8 @@ function run(isSP, win){
   if(win !== undefined) sandbox.window = win;
   vm.createContext(sandbox);
   vm.runInContext(dsSlotFn + '\n' + dsKeyFn + '\n' + dsOpenAttrFn, sandbox);
+  // BYE-WIN-001: 暫定成績は不戦勝の回数を対局数に足す（本物を取り出して入れる＝スタブで真似しない）
+  vm.runInContext(extractFunction(code, 'byeRoundsIn') + '\n' + extractFunction(code, 'byeCountsIn') + '\n' + extractFunction(code, 'getByeCounts'), sandbox);
   const f = vm.runInContext('(' + fn + ')', sandbox);
   const sorted = [{ id: 1 }, { id: 2 }];
   const wins = { 1: 1, 2: 0 };
