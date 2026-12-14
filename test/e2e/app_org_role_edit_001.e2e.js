@@ -212,7 +212,7 @@ const msg = (pg) => pg.evaluate(() => { var m = document.getElementById('adminMs
       var parts = Array.prototype.map.call(row.querySelectorAll('select,button'), function (e) { var r = e.getBoundingClientRect(); return { tag: e.tagName, w: Math.round(r.width), h: Math.round(r.height), right: r.right, fs: getComputedStyle(e).fontSize }; });
       return { parts: parts, vw: window.innerWidth, overflow: document.documentElement.scrollWidth > window.innerWidth };
     });
-    ok(v.parts.every((p) => p.h >= 40), 'E1 選択欄とボタンは高さ 40px 以上（実測 ' + v.parts.map((p) => p.h).join('/') + '）');
+    ok(v.parts.every((p) => p.h >= 44), 'E1 選択欄とボタンは高さ 44px 以上（実測 ' + v.parts.map((p) => p.h).join('/') + '）');
     ok(v.parts.every((p) => p.right <= v.vw) && !v.overflow, 'E2 編集欄は画面の幅に収まり、横にはみ出さない');
     ok(v.parts[0].fs === '16px', 'E3 選択欄の文字は 16px（iOS の自動ズームを起こさない）');
     ok(errs.length === 0, 'E4 ページのエラー 0 件');

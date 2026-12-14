@@ -16,7 +16,7 @@ const path = require('path');
 
 const AUTH_JS = fs.readFileSync(path.join(__dirname, '..', 'app', 'auth.js'), 'utf8');
 const INDEX_HTML = fs.readFileSync(path.join(__dirname, '..', 'app', 'index.html'), 'utf8');
-const EXPECTED_CHECKS = 50;
+const EXPECTED_CHECKS = 55;
 
 let pass = 0, fail = 0;
 function assert(c, m) { if (c) { pass++; if (process.env.VERBOSE) console.log('  ✓ ' + m); } else { fail++; console.error('  ✗ ' + m); } }
@@ -132,7 +132,19 @@ function makeClient(opts) {
   // クラウド側が拒否したとき
   c = makeClient({ error: { message: 'permission denied' } });
   r = await A.updateOrganizerRole(c, 'o-3', 'admin', orgs(), selfAdmin);
-  assert(r.ok === false && r.message === '役割を変更できませんでした（権限の可能性）: permission denied', 'U11 クラウド側の拒否は ok:false で返す');
+  assert(r.ok === false && r.message === '役割を変更できませんでした。通信の状態を確かめて、もう一度「保存」を押してください。', 'U11 クラウド側の拒否は ok:false・平易な文＋次の行動 1 つ（STYLE-GUIDE §4.3）');
+  assert(r.message.indexOf('permission denied') < 0, 'U11b 生のエラー文字列を画面用の文に入れない');
+  {
+    // 詳細は console.warn に出す（画面には出さない）
+    const warns = [];
+    const win2 = { location: { origin: 'https://app.test', pathname: '/app/' }, console: { warn: function (m) { warns.push(String(m)); } } };
+    new Function('window', AUTH_JS)(win2);
+    const r2 = await win2.ShogiAuth.updateOrganizerRole(makeClient({ error: { message: 'permission denied' } }), 'o-3', 'admin', orgs(), selfAdmin);
+    assert(r2.ok === false && warns.length === 1 && warns[0].indexOf('permission denied') >= 0 && warns[0].indexOf('o-3') >= 0, 'U11c 詳細（元のエラー文・対象の id）は console.warn に出す');
+    const okWarns = warns.length;
+    await win2.ShogiAuth.updateOrganizerRole(makeClient(), 'o-3', 'admin', orgs(), selfAdmin);
+    assert(warns.length === okWarns, 'U11d 成功したときは console.warn を出さない');
+  }
   // self を渡さない呼び出しでも、オーナーは守る
   c = makeClient();
   r = await A.updateOrganizerRole(c, 'o-1', 'viewer', orgs());
@@ -143,10 +155,10 @@ function makeClient(opts) {
   assert(AUTH_JS.indexOf("if (lock) { setMsg('adminMsg', organizerRoleLockMessage(lock), 'err'); return; }") > 0, 'C2 変えられない役割をタップしたら、理由を adminMsg に出す');
   assert(AUTH_JS.indexOf("refreshAdmin().then(function () { setMsg('adminMsg', r.message, 'ok'); });") > 0, 'C3 成功の文は、一覧を描き直したあとに出し直す（描き直しで消さない）');
   assert(AUTH_JS.indexOf('if (sel && cur && EDITABLE_ROLES.indexOf(cur.role) >= 0) sel.value = cur.role;') > 0, 'C4 編集欄を開くたびに、選択を「いまの役割」に戻す');
-  assert(/\.org-role-edit select \{[^}]*height:40px;[^}]*font-size:16px;/.test(INDEX_HTML), 'C5 選択欄は高さ 40px・文字 16px（iOS の自動ズーム防止）');
-  assert(/\.org-role-edit button \{[^}]*height:40px;/.test(INDEX_HTML) && /\.org-role-cell \{ cursor:pointer; \}/.test(INDEX_HTML) && /\.org-role-cell\.org-role-locked \{ cursor:default; \}/.test(INDEX_HTML), 'C6 ボタン 40px・タップできる行だけ pointer');
+  assert(/\.org-role-edit select \{[^}]*height:44px;[^}]*font-size:16px;/.test(INDEX_HTML), 'C5 選択欄は高さ 44px（STYLE-GUIDE §10.3）・文字 16px（iOS の自動ズーム防止）');
+  assert(/\.org-role-edit button \{[^}]*height:44px;[^}]*font-size:15px;/.test(INDEX_HTML) && /\.org-role-cell \{ cursor:pointer; \}/.test(INDEX_HTML) && /\.org-role-cell\.org-role-locked \{ cursor:default; \}/.test(INDEX_HTML), 'C6 ボタン 40px・タップできる行だけ pointer');
   const vm = INDEX_HTML.match(/auth\.js\?v=(\d+)/);
-  assert(!!vm && Number(vm[1]) >= 46, 'C7 auth.js の cache-bust を上げている（v=' + (vm && vm[1]) + '）');
+  assert(!!vm && Number(vm[1]) >= 47, 'C7 auth.js の cache-bust を上げている（v=' + (vm && vm[1]) + '）');
   assert(/EDITABLE_ROLES = \['organizer', 'admin', 'viewer'\]/.test(AUTH_JS), 'C8 画面から選べる役割は 3 つ（owner を含めない）');
 
   console.log('');
