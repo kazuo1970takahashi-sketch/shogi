@@ -21,7 +21,7 @@ const path = require('path');
 const { loadApp, readHtml } = require(path.join(__dirname, 'lib', 'app_harness.js'));
 
 const TARGET = process.argv[2] || 'shogi_v4.html';
-const EXPECTED_CHECKS = 88;
+const EXPECTED_CHECKS = 90;
 const RAW = readHtml(TARGET);
 
 let pass = 0, fail = 0;
@@ -280,6 +280,14 @@ const st = (app) => app.state;
   appq.call('buildCurrentPairingsHtml', 'A', 2, false);
   const qc = appq.calls('evaluatePairingQuality');
   assert(qc.length >= 1 && JSON.stringify(qc[0].args ? qc[0].args[3] : qc[0][3]) === '{"a5":1}', 'D8b 組み合わせの評価（⚠バナー）に不戦勝の回数を渡している');
+  // 「1 手で良くなる」の探索も、同じ不戦勝込みの勝ち数で比べる（Codex P1: 抜けると、悪くなる手を勧めることがある）
+  const appo = boot(JSON.parse(JSON.stringify(s)));
+  appo.spy('evaluatePairingQuality');
+  appo.call('findOneStepImprovement', 'A');
+  const oc = appo.calls('evaluatePairingQuality');
+  const ocArg = function (c) { return JSON.stringify(c.args ? c.args[3] : c[3]); };
+  assert(oc.length >= 1 && oc.every(function (c) { return ocArg(c) === '{"a5":1}'; }), 'D8c 「1 手で良くなる」の探索は、基準・候補のすべての評価に不戦勝の回数を渡している（' + oc.length + ' 回）');
+  assert(/class="btn-danger" id="cancelbye_A_0"/.test(past), 'D5b 「不戦勝を取り消す」は危険色のボタン（btn-danger・STYLE-GUIDE §2.1）');
   // 抜け番が 2 人（a4 と、あとから足した a6）→ 従来の案内
   const s2 = JSON.parse(JSON.stringify(s)); s2.players.A.push(P('a6'));
   const app2 = boot(s2);

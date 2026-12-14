@@ -100,6 +100,8 @@ async function enterAll(pg, cls) {
     // 見た目: ボタンは 44px 以上・文字 15px 以上
     const box = await pg.evaluate(() => { var b = document.getElementById('cancelbye_A_0'); if (!b) return null; var r = b.getBoundingClientRect(); return { h: r.height, fs: parseFloat(getComputedStyle(b).fontSize), pfs: parseFloat(getComputedStyle(b.parentNode).fontSize) }; });
     ok(box && box.h >= 44 && box.fs >= 15 && box.pfs >= 15, 'A9 取り消しボタンは高さ 44px 以上・文字 15px 以上（' + JSON.stringify(box) + '）');
+    const col = await pg.evaluate(() => { var cs = getComputedStyle(document.getElementById('cancelbye_A_0')); return cs.backgroundColor + ' / ' + cs.color; });
+    ok(col === 'rgb(163, 45, 45) / rgb(255, 255, 255)', 'A9b 取り消しボタンは危険色（赤地に白文字・実測 ' + col + '）');
     // 2回戦を確定
     await enterAll(pg, 'A');
     await pg.click('#submitBtn_A');

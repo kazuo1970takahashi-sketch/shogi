@@ -450,6 +450,8 @@ body.sb-active{overflow:hidden}
 .bye-line-name{font-weight:500}
 .bye-line-tag{color:#27500A;font-weight:500;white-space:nowrap}
 .bye-line button{min-height:44px;padding:2px 12px;font-size:15px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;margin-left:auto;flex-shrink:0}
+/* 取り消しは元に戻せない操作＝危険色（STYLE-GUIDE §2.1）。上の .bye-line button に負けないよう明示する。 */
+.bye-line button.btn-danger{background:#A32D2D;color:#fff;border-color:#A32D2D}
 .sb-opp{font-size:10px;color:#777;display:block;margin-top:1px}
 /* SCOREBOARD-INPROGRESS-MARKS-001 (#832 作者決定3): 確定前の回戦は「確定値と誤認させない」ため
    淡色＋点線の下線＋薄い背景で区別する。幹事が回戦を確定すると通常表示に変わる（凡例で明示）。 */
@@ -10125,7 +10127,9 @@ function findOneStepImprovement(cls){
   var openTables=0;
   for(var oi=0;oi<pairings.length;oi++){ var om=pairings[oi]; if(om&&om.p1&&om.p2&&!om.winner)openTables++; }
   if(openTables*2*players.length>ONE_STEP_EVAL_CAP)return {skipped:true};
-  var base=evaluatePairingQuality(pairings,results,players);
+  // BYE-WIN-001: 警告バナー・組み合わせ生成と同じ勝ち数（不戦勝込み）で比べる。
+  var byeCounts=getByeCounts(cls);
+  var base=evaluatePairingQuality(pairings,results,players,byeCounts);
   var baseKey=qualityKey(base);
   var best=null;
   for(var idx=0;idx<pairings.length;idx++){
@@ -10141,7 +10145,7 @@ function findOneStepImprovement(cls){
         if(!clf||clf.status!=='ok')continue;
         var otherIdx=findPairContainingPlayer(cls,cid,idx);
         var next=applyOneStepMove(pairings,idx,role,cid,otherIdx);
-        var q=evaluatePairingQuality(next,results,players);
+        var q=evaluatePairingQuality(next,results,players,byeCounts);
         var key=qualityKey(q);
         if(!qualityKeyLess(key,baseKey))continue;
         if(!best||qualityKeyLess(key,best.afterKey)){
@@ -11089,7 +11093,7 @@ function buildPastResultsHtml(cls){
     if(pastByes[rr]){
       html+='<div class="bye-line"><span class="bye-line-name">'+escapeHtml(getNameWithNo(pastByes[rr],cls))+'</span>'
         +'<span class="bye-line-tag">□ 不戦勝（1勝）</span>'
-        +'<button type="button" id="cancelbye_'+cls+'_'+rr+'">不戦勝を取り消す</button></div>';
+        +'<button type="button" class="btn-danger" id="cancelbye_'+cls+'_'+rr+'">不戦勝を取り消す</button></div>';
     }
     html+='</div>';
   }
