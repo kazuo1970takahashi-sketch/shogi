@@ -64,7 +64,9 @@
     .muted { color:var(--muted); font-size:13px; }
     label { display:block; font-size:13px; margin:10px 0 4px; }
     input[type="email"], select { width:100%; padding:10px; font-size:16px; border:1px solid var(--line); border-radius:8px; }
-    button { margin-top:10px; padding:10px 14px; font-size:15px; border:1px solid var(--line); border-radius:8px; background:#fff; cursor:pointer; }
+    /* APP-BUTTON-TEXT-COLOR-001: 文字色を明示する。背景だけ白にして文字色をブラウザ任せにすると、
+       送信ボタン（type=submit）の既定の文字色が白い環境で「白地に白文字」になり、空の箱に見える（招待する・追加）。 */
+    button { margin-top:10px; padding:10px 14px; font-size:15px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--fg); cursor:pointer; }
     button.primary { background:var(--primary); color:#fff; border-color:var(--primary); width:100%; }
     button[disabled] { opacity:.5; cursor:not-allowed; }
     .msg { min-height:1.2em; font-size:13px; color:var(--primary); }
