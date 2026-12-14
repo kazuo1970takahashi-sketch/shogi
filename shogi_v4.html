@@ -11027,9 +11027,11 @@ function buildScoreGridHtml(cls, sorted, wins, isSP){
   //   → h3 を summary の中に入れる。見た目は1行のまま（.sg-summary h3 で inline 化）。
   html+='<summary class="sg-summary"><h3>暫定成績</h3><span class="sg-note">（勝数順）　タップで開閉</span></summary>';
   html+='<div class="score-grid" style="margin-top:8px">';
+  // BYE-WIN-001: wins は不戦勝込み（getWins）。対局数にも同じ回数を足さないと「1勝-1敗」になる（Codex 2巡目 P1）。
+  var sgByes=getByeCounts(cls);
   for(var i=0;i<sorted.length;i++){
     var p=sorted[i];var w=wins[p.id]||0;
-    var total=0;for(var r=0;r<state.results[cls].length;r++){for(var m=0;m<state.results[cls][r].length;m++){var mm=state.results[cls][r][m];if(mm.p1===p.id||mm.p2===p.id)total++;}}
+    var total=sgByes[p.id]||0;for(var r=0;r<state.results[cls].length;r++){for(var m=0;m<state.results[cls][r].length;m++){var mm=state.results[cls][r][m];if(mm.p1===p.id||mm.p2===p.id)total++;}}
     // PAIRING-UX-SCORE-LIST-READABILITY-IMPL-LIGHT (PR #104 §3.2 案 B):
     //   番号 (A-12) と氏名 (山田太郎) を別要素 (.sno / .snm) で別行表示。
     //   getNameWithNo の単一文字列だと .sname の word-break 未指定で番号と氏名が
