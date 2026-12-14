@@ -259,6 +259,8 @@ button{cursor:pointer;padding:10px 16px;border-radius:8px;border:1px solid #ccc;
 .rep-form .rep-fld{margin-bottom:12px}
 /* TOURNAMENT-DATE-GUARD-001: 「⚙ 大会の設定」の開催日欄の補足文（追加のみ・他UIへ非干渉）。 */
 .setup-date-note{font-size:15px;color:#888}
+/* TOURNAMENT-DATE-GUARD-001: 新しく足す開催日欄はタッチターゲット 44px（STYLE-GUIDE §10.3）。既存の .rep-form の欄（40px）は変えない。 */
+#setup-date-section input[type=date]{height:44px}
 .rep-form input,.rep-form select,.rep-form textarea{width:100%;box-sizing:border-box;height:40px;border:1px solid #ccc;border-radius:8px;padding:8px 10px;font-size:16px;background:#fff;font-family:inherit;color:#222}
 /* REPORT-FORM-UI-002 (モバイル慣例/NN-g): 日付・時刻・金額は内容幅に収め全幅ストレッチを避ける。金額は右寄せ＋数字スピナー除去。見た目のみ・.rep-form スコープ。 */
 .rep-form input[type=date],.rep-form input[type=time]{max-width:180px}

@@ -150,7 +150,7 @@ async function clickStart(pg, id) {
         overflow: document.documentElement.scrollWidth > window.innerWidth };
     });
     ok(vis.visible && vis.label === '開催日' && vis.labelled, 'D2 設定を開くと、先頭に「開催日」の欄が見える（見出しと入力欄が結び付いている）');
-    ok(vis.h >= 40 && vis.fs === '16px', 'D3 入力欄は高さ 40px 以上・文字 16px（iOS の自動ズームを起こさない。実測 ' + vis.h + 'px / ' + vis.fs + '）');
+    ok(vis.h >= 44 && vis.fs === '16px', 'D3 入力欄は高さ 44px 以上（STYLE-GUIDE §10.3）・文字 16px（iOS の自動ズームを起こさない。実測 ' + vis.h + 'px / ' + vis.fs + '）');
     ok(parseFloat(vis.labFs) >= 15 && parseFloat(vis.noteFs) >= 15, 'D4 見出しと補足文は 15px 以上（実測 ' + vis.labFs + ' / ' + vis.noteFs + '）');
     ok(!vis.overflow, 'D5 375px 幅で横にはみ出さない');
     // 設定側で変える → 最終結果タブ側に反映・保存
