@@ -257,6 +257,10 @@ button{cursor:pointer;padding:10px 16px;border-radius:8px;border:1px solid #ccc;
 /* REPORT-FORM-UI-001: 報告書設定フォームの統一スタイル（.rep-form にスコープ＝他UIへ非干渉・見た目のみ）。 */
 .rep-form label{font-size:15px;color:#666;display:block;margin-bottom:4px}
 .rep-form .rep-fld{margin-bottom:12px}
+/* TOURNAMENT-DATE-GUARD-001: 「⚙ 大会の設定」の開催日欄の補足文（追加のみ・他UIへ非干渉）。 */
+.setup-date-note{font-size:15px;color:#888}
+/* TOURNAMENT-DATE-GUARD-001: 新しく足す開催日欄はタッチターゲット 44px（STYLE-GUIDE §10.3）。既存の .rep-form の欄（40px）は変えない。 */
+#setup-date-section input[type=date]{height:44px}
 .rep-form input,.rep-form select,.rep-form textarea{width:100%;box-sizing:border-box;height:40px;border:1px solid #ccc;border-radius:8px;padding:8px 10px;font-size:16px;background:#fff;font-family:inherit;color:#222}
 /* REPORT-FORM-UI-002 (モバイル慣例/NN-g): 日付・時刻・金額は内容幅に収め全幅ストレッチを避ける。金額は右寄せ＋数字スピナー除去。見た目のみ・.rep-form スコープ。 */
 .rep-form input[type=date],.rep-form input[type=time]{max-width:180px}
@@ -658,11 +662,19 @@ body.live-qr-open{overflow:hidden}
          HTML 再配置のみ＝各 section/ボタンの id・bind・レンダラ（renderClassManager/renderRoundsControl/
          renderPastParticipantsPanel/bindPastParticipantsToggle）は全て不変。 -->
     <details id="reg-setup-details" style="margin-bottom:12px">
-      <summary style="font-size:15px;font-weight:600;color:#1F3864;padding:10px 12px;background:#f4f6f9;border:1px solid #d3dbe5;border-radius:8px;cursor:pointer;list-style-position:inside">⚙ 大会の設定（種類・クラス・回戦数）<span style="font-weight:400;font-size:15px;color:#888">　大会開始前に確認</span></summary>
+      <summary style="font-size:15px;font-weight:600;color:#1F3864;padding:10px 12px;background:#f4f6f9;border:1px solid #d3dbe5;border-radius:8px;cursor:pointer;list-style-position:inside">⚙ 大会の設定（開催日・種類・クラス・回戦数）<span style="font-weight:400;font-size:15px;color:#888">　大会開始前に確認</span></summary>
       <!-- GUEST-TOURNAMENT-MODE-001 (#760): 大会の種類（入り口で選ぶ）。📘通常の大会（既定・名簿とつなぐ）／
            🎪ゲスト大会（参加者を名簿に記録しない・別大会/オープン大会向け）。開始後は renderTournamentKindControl が
            ロック（ROUNDS-CONFIG-001 と同型）。参加者登録後の切替は onChangeTournamentKind が confirm。
            select は 16px（INPUT-STD-001 §10.1 iOS 自動ズーム防止）。 -->
+      <!-- TOURNAMENT-DATE-GUARD-001: 開催日。最終結果タブ「大会報告書」の #rep-date と同じ値（state.report.date）を表示・編集する
+           （入力欄が 2 つあるだけで、保存先は 1 つ）。見出しは同じ畳みの中の他の設定と同じ h2、入力欄は報告書フォームと同じ .rep-form。
+           結線は bindReportEvents、表示の同期は syncSetupDateField。 -->
+      <div class="section rep-form" id="setup-date-section">
+        <h2 id="setup-date-heading">開催日</h2>
+        <div class="rep-fld"><input type="date" id="inp-setup-date" aria-labelledby="setup-date-heading"></div>
+        <div class="setup-date-note">報告書・印刷・クラウド送信に使う日付です。最終結果タブ「大会報告書」の開催日と同じものです。</div>
+      </div>
       <div class="section" id="tournament-kind-section">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           <h2 style="margin:0;font-size:15px">大会の種類</h2>
@@ -2600,6 +2612,75 @@ function getReportClassLabel(c){
   if(m)return m[1]+'級';
   // ルール 3: カスタム名はそのまま
   return name;
+}
+
+// ============================================================
+// TOURNAMENT-DATE-GUARD-001: 開催日の取り違えを防ぐ
+//   背景（利用者の報告 2026-12-14）: 開催日が空のとき、アプリは「最初に開いた日」を入れて以後は書き換えない
+//   （ensureReportDateTimeDefaults）。前日までに準備で開くと、当日もその日付のまま報告書ができる。
+//   開催日が見えるのは最終結果タブの「大会報告書」だけで、受付・対局管理の画面からは気づけなかった。
+//   対応: (1) その大会で最初のクラスを開始するとき、開催日が今日と違えば知らせ、その場で今日に直せるようにする
+//         (2) 「⚙ 大会の設定」にも開催日の欄を置く（保存先は state.report.date の 1 つ）
+//   止めない（STYLE-GUIDE §3「操作はブロックされません」）: どちらを選んでも開始は続行する。
+//   後日まとめて入力する（開催日が過去で正しい）場合は「直さない」を選べばよい。
+// ============================================================
+// 純関数: 開催日が今日と違えば {date,today}、同じ・未入力・不正なら null。
+function tournamentDateMismatch(reportDate,today){
+  var d=(typeof reportDate==='string')?normalizeReportDateForInput(reportDate):'';
+  if(!d||!isValidYmd(today))return null;
+  if(d===today)return null;
+  return {date:d,today:today};
+}
+// 純関数: どれか 1 クラスでも開始済みなら true（state-like を読むだけ）。
+function hasAnyClassStartedIn(st){
+  if(!st||!Array.isArray(st.classes))return false;
+  for(var i=0;i<st.classes.length;i++){
+    if(st.classes[i]&&st.classes[i].started===true)return true;
+  }
+  return false;
+}
+// 純関数: お知らせの文面（何が起きているか＋どちらを選んでも開始できること＋後から直せる場所）。
+function buildTournamentDateMismatchMessage(mm){
+  return '開催日が '+formatJapaneseDateFromYmd(mm.date)+' になっています（今日は '+formatJapaneseDateFromYmd(mm.today)+'）。\n\n'
+    +'開催日を今日の日付に直しますか？\n'
+    +'どちらを選んでも、このまま開始します。開催日は「⚙ 大会の設定」でいつでも変更できます。';
+}
+// 「⚙ 大会の設定」の開催日欄を state.report.date に合わせる（表示の同期のみ・保存しない）。
+function syncSetupDateField(){
+  var el=document.getElementById('inp-setup-date');
+  if(!el)return;
+  el.value=normalizeReportDateForInput(state&&state.report&&state.report.date)||'';
+}
+// 「⚙ 大会の設定」の開催日欄が変わったとき: 最終結果タブの #rep-date と同じ経路（updateReportFieldFromElement）で保存する。
+function onChangeSetupDate(e){
+  var src=(e&&e.target)||document.getElementById('inp-setup-date');
+  var repEl=document.getElementById('rep-date');
+  if(!src||!repEl)return;
+  repEl.value=src.value;
+  updateReportFieldFromElement(repEl,'change');
+}
+// 開催日を今日に直す（お知らせで「今日の日付に直す」を選んだとき）。
+function applyTournamentDate(ymd){
+  if(!isValidYmd(ymd))return;
+  if(!state.report)state.report=profileReport();
+  state.report.date=ymd;
+  var repEl=document.getElementById('rep-date');
+  if(repEl)repEl.value=ymd;
+  syncSetupDateField();
+  save();
+}
+// coordinator: クラス開始の直前に呼ぶ。知らせる必要がなければそのまま proceed()。
+//   知らせるのは「まだどのクラスも開始していない」ときだけ（＝その大会で最初の開始。1 大会につき最大 1 回）。
+function confirmTournamentDateBeforeStart(proceed){
+  var mm=null;
+  try{
+    if(!hasAnyClassStartedIn(state))mm=tournamentDateMismatch(state.report&&state.report.date,todayYmd());
+  }catch(eD){ mm=null; }
+  if(!mm){ proceed(); return; }
+  appConfirm(buildTournamentDateMismatchMessage(mm),function(_fix){
+    if(_fix)applyTournamentDate(mm.today);
+    proceed();
+  },{okText:'今日の日付に直す',cancelText:'直さない'});
 }
 
 // REPORT-UX-001: 未入力の開催日 / 開始時間 / 終了時間に既定値を補完する idempotent helper。
@@ -9374,10 +9455,14 @@ function startTournamentForClass(classId){
     showMsg(e.message||'対局を開始できません','err');
     return;
   }
-  applyStartForCandidates([v.candidateClassId]);
-  showTab('tournament');
-  verifyStartSavedForCandidates([v.candidateClassId]);
-  if(typeof promptMilestoneBackup==='function')promptMilestoneBackup('start','大会を開始しました（参加者の登録が完了）');
+  // TOURNAMENT-DATE-GUARD-001: 検証を通ったあと・開始の直前に、開催日が今日と違えば知らせる（止めない）。
+  var _startNow=function(){
+    applyStartForCandidates([v.candidateClassId]);
+    showTab('tournament');
+    verifyStartSavedForCandidates([v.candidateClassId]);
+    if(typeof promptMilestoneBackup==='function')promptMilestoneBackup('start','大会を開始しました（参加者の登録が完了）');
+  };
+  if(typeof confirmTournamentDateBeforeStart==='function')confirmTournamentDateBeforeStart(_startNow); else _startNow();
 }
 
 // FRP-IMPL-002 (FRP-DESIGN-002 §5 / §7): クラスを「部分開始」状態にする土台。
@@ -9402,31 +9487,35 @@ function startClassPartial(cls){
     showMsg('対局を開始できません','err');
     return;
   }
-  if(!state.pairings||typeof state.pairings!=='object')state.pairings={};
-  if(!state.results||typeof state.results!=='object')state.results={};
-  state.pairings[cls]=[];
-  state.results[cls]=[];
-  setClassStarted(cls,true);   // classes[i].started + 互換 state.started を同期（既存 writer）
-  save();
-  // SAVE-FRP-001: 部分開始の保存検証。persisted で started=true / pairings[cls]=[] / results[cls]=[] を確認。
-  //   不一致は「保存未確認」（保存失敗と断定しない）。部分開始は rollback しない・運営は継続する。
-  //   初期状態 started=false それ自体は warn ではない（save 成功なら persisted で started=true を確認できる）。
-  var persisted=readPersistedState();
-  var okStarted=!!(persisted&&classStartedInPersisted(persisted,cls));
-  var okPairings=!!(persisted&&persisted.pairings&&Array.isArray(persisted.pairings[cls])&&persisted.pairings[cls].length===0);
-  var okResults=!!(persisted&&persisted.results&&Array.isArray(persisted.results[cls])&&persisted.results[cls].length===0);
-  if(!okStarted||!okPairings||!okResults){
-    notifySaveWarning({
-      message:className+'を部分開始しましたが、保存が確認できませんでした。ブラウザを閉じる前にバックアップしてください',
-      consoleTag:'SAVE-FRP-001: startClassPartial の保存が確認できませんでした (cls='+cls+')',
-      callsiteId:'SAVE-FRP-001-startClassPartial',
-      kind:'save-verify',
-      aggregateKey:'save-verify:core',
-      severity:'warn'
-    });
-  }
-  renderTournament(cls);
-  if(typeof promptMilestoneBackup==='function')promptMilestoneBackup('start','大会を開始しました（参加者の登録が完了）');
+  // TOURNAMENT-DATE-GUARD-001: 検証を通ったあと・開始の直前に、開催日が今日と違えば知らせる（止めない）。
+  var _startNow=function(){
+    if(!state.pairings||typeof state.pairings!=='object')state.pairings={};
+    if(!state.results||typeof state.results!=='object')state.results={};
+    state.pairings[cls]=[];
+    state.results[cls]=[];
+    setClassStarted(cls,true);   // classes[i].started + 互換 state.started を同期（既存 writer）
+    save();
+    // SAVE-FRP-001: 部分開始の保存検証。persisted で started=true / pairings[cls]=[] / results[cls]=[] を確認。
+    //   不一致は「保存未確認」（保存失敗と断定しない）。部分開始は rollback しない・運営は継続する。
+    //   初期状態 started=false それ自体は warn ではない（save 成功なら persisted で started=true を確認できる）。
+    var persisted=readPersistedState();
+    var okStarted=!!(persisted&&classStartedInPersisted(persisted,cls));
+    var okPairings=!!(persisted&&persisted.pairings&&Array.isArray(persisted.pairings[cls])&&persisted.pairings[cls].length===0);
+    var okResults=!!(persisted&&persisted.results&&Array.isArray(persisted.results[cls])&&persisted.results[cls].length===0);
+    if(!okStarted||!okPairings||!okResults){
+      notifySaveWarning({
+        message:className+'を部分開始しましたが、保存が確認できませんでした。ブラウザを閉じる前にバックアップしてください',
+        consoleTag:'SAVE-FRP-001: startClassPartial の保存が確認できませんでした (cls='+cls+')',
+        callsiteId:'SAVE-FRP-001-startClassPartial',
+        kind:'save-verify',
+        aggregateKey:'save-verify:core',
+        severity:'warn'
+      });
+    }
+    renderTournament(cls);
+    if(typeof promptMilestoneBackup==='function')promptMilestoneBackup('start','大会を開始しました（参加者の登録が完了）');
+  };
+  if(typeof confirmTournamentDateBeforeStart==='function')confirmTournamentDateBeforeStart(_startNow); else _startNow();
 }
 
 // FRP-IMPL-002 (FRP-DESIGN-002 §5.3 / §7): 1局目の未割当参加者を「派生」で返す（state に保存しない）。
@@ -15933,6 +16022,7 @@ function populateReportFields(){
   // REPORT-UX-001: 保存済み値の復元後に未入力欄のみ defaults を補完する。
   //   保存済み値・入力済み値があれば ensureReportDateTimeDefaults は何もしない（冪等）。
   ensureReportDateTimeDefaults();
+  if(typeof syncSetupDateField==='function')syncSetupDateField();   // TOURNAMENT-DATE-GUARD-001: 「⚙ 大会の設定」の開催日欄も同じ値に
   // 復元後 / 初期化後の整合性チェック（保存済み値が end<=start 状態の場合に警告を出す）
   checkReportTimeOrder();
 }
@@ -16060,6 +16150,7 @@ function updateReportFieldFromElement(el,eventType){
   }
   save();
   if(key==='start'||key==='end')checkReportTimeOrder();
+  if(key==='date'&&typeof syncSetupDateField==='function')syncSetupDateField();   // TOURNAMENT-DATE-GUARD-001
 }
 
 function bindReportEvents(){
@@ -16092,6 +16183,9 @@ function bindReportEvents(){
   //   `officeName`（camelCase）。id-suffix からの自動導出だと一致しないため、明示的に key を
   //   付与してから input/change を bind する（updateReportFieldFromElement 側は
   //   data-report-field 経由で key を読むので、他 field と同じ分岐ロジックを共有できる）。
+  // TOURNAMENT-DATE-GUARD-001: 「⚙ 大会の設定」の開催日欄。日付ピッカーは確定時に change を出すので change だけを結ぶ。
+  var setupDateEl_bind=document.getElementById('inp-setup-date');
+  if(setupDateEl_bind)setupDateEl_bind.addEventListener('change',onChangeSetupDate);
   var officeNameEl_bind=document.getElementById('rep-office-name');
   if(officeNameEl_bind){
     if(officeNameEl_bind.setAttribute)officeNameEl_bind.setAttribute('data-report-field','officeName');

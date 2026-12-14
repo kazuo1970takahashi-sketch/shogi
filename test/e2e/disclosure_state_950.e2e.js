@@ -159,6 +159,10 @@ const SNAP = `(function(){
     await page.waitForTimeout(100);
     await page.evaluate(() => startTournamentForClass('A'));   // 本物の再開始＝同じ 0 回戦へ戻る
     await page.waitForTimeout(100);
+    // TOURNAMENT-DATE-GUARD-001: fixture の開催日（2026-09-01）は実行日と違うので、どのクラスも未開始からの開始では
+    //   「開催日が今日と違います」のお知らせが出る。この検査の対象ではないので「直さない」で進める（開始は続行される）。
+    await page.evaluate(() => { const b = document.querySelector('#app-modal .app-modal-cancel'); if (b) b.click(); });
+    await page.waitForTimeout(100);
     S = await snap();
     ok(S.roundCount === 0 && S.score === false, 'R1b クラスをリセットして再開始（同じ回戦数）しても暫定成績は既定（閉）（実測 open=' + S.score + '）');
 
@@ -170,6 +174,8 @@ const SNAP = `(function(){
     ok(await okModal(), 'R2a 確認モーダルを OK');
     await page.waitForTimeout(100);
     await page.evaluate(() => startTournamentForClass('A'));
+    await page.waitForTimeout(100);
+    await page.evaluate(() => { const b = document.querySelector('#app-modal .app-modal-cancel'); if (b) b.click(); });   // 開催日のお知らせ（上の R1 と同じ理由で「直さない」）
     await page.waitForTimeout(100);
     S = await snap();
     ok(S.roundCount === 0 && S.played === false, 'R2b 進行リセット後に再開始しても対戦済みリストは既定（閉）（実測 open=' + S.played + '）');

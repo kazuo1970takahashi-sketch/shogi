@@ -61,6 +61,31 @@
     return !!isAdmin && countActiveAdmins(organizers) <= 1;
   }
 
+  // ---- ORG-ROLE-EDIT-001: 登録済みの幹事の役割を変える（純粋な判定）----
+  //   画面から選べる役割は、招待フォームと同じ 3 つ（オーナーへの変更は出さない）。
+  var EDITABLE_ROLES = ['organizer', 'admin', 'viewer'];
+  //   「自分の行」か。自分の役割を下げると、その場で幹事管理に入れなくなり自分では戻せないため、変更させない。
+  //   self = { userId, email }（ログイン中の本人）。user_id が一致、または（未 claim 行向けに）メールが一致。
+  function isSelfOrganizer(org, self) {
+    if (!org || !self) return false;
+    if (self.userId && org.user_id && String(org.user_id) === String(self.userId)) return true;
+    var a = (typeof self.email === 'string') ? self.email.trim().toLowerCase() : '';
+    var b = (typeof org.email === 'string') ? org.email.trim().toLowerCase() : '';
+    return !!a && a === b;
+  }
+  //   役割を変えられない理由（変えられるなら null）。'owner'＝オーナーの行／'self'＝自分の行。
+  function organizerRoleLockReason(org, self) {
+    if (!org) return 'unknown';
+    if (org.role === 'owner') return 'owner';
+    if (isSelfOrganizer(org, self)) return 'self';
+    return null;
+  }
+  function organizerRoleLockMessage(reason) {
+    if (reason === 'owner') return 'オーナーの役割は、この画面では変更できません。';
+    if (reason === 'self') return '自分の役割は変更できません。ほかの管理者かオーナーに依頼してください。';
+    return 'この人の役割は変更できません。';
+  }
+
   // ===========================================================================
   // build（純粋・HTML 文字列を返す。イベントは持たない）
   // ===========================================================================
@@ -98,7 +123,7 @@
       '<button type="button" id="signOutBtn">別のメールでログイン</button>' +
       '</section>';
   }
-  function buildOrganizerRowHtml(org, organizers) {
+  function buildOrganizerRowHtml(org, organizers, self) {
     // 一覧はテーブル1行（<tr>）。行選択はチェックボックス、操作（一時停止/退任/再有効化）は
     //   ヘッダーのツールバーへ集約（行ごとのボタン反復をやめる）。氏名は氏名セルをタップして編集。
     var who = esc(org.display_name || '（氏名未登録）');
@@ -111,6 +136,27 @@
     var badgeCls = (org.role === 'organizer') ? ' rb-organizer' : ((org.role === 'viewer') ? ' rb-viewer' : '');
     var statusCls = (org.status === 'active') ? '' : ' st-suspended';
     var whoCls = 'org-who' + (nameMissing ? ' org-who-missing' : '');
+    // ORG-ROLE-EDIT-001: 役割セルをタップして変更する（氏名と同じ「タップ→保存/やめる」）。
+    //   役割の列は狭い（16%）ので、編集欄はその行の直下に 1 行（colspan）で出す。
+    //   オーナーの行・自分の行は変更不可（ペンを出さない。タップすると理由を adminMsg に出す）。
+    var lock = organizerRoleLockReason(org, self);
+    var roleOpts = EDITABLE_ROLES.map(function (rv) {
+      return '<option value="' + rv + '"' + (org.role === rv ? ' selected' : '') + '>' + esc(ROLE_LABEL[rv]) + '</option>';
+    }).join('');
+    var roleCell = lock
+      ? '<td class="org-role-cell org-role-locked" data-id="' + id + '" data-lock="' + lock + '">' +
+          '<span class="org-role-badge' + badgeCls + '">' + esc(role) + '</span></td>'
+      : '<td class="org-role-cell" data-id="' + id + '" title="タップで役割を変更">' +
+          '<span class="org-role-badge' + badgeCls + '">' + esc(role) + '</span>' +
+          '<span class="org-pen" aria-hidden="true">✎</span></td>';
+    var roleEditRow = lock ? '' :
+      '<tr class="org-role-edit-row" data-id="' + id + '" style="display:none"><td colspan="5">' +
+        '<div class="org-role-edit">' +
+        '<label for="orgRoleSel-' + id + '">' + who + ' の役割</label>' +
+        '<select class="org-role-select" id="orgRoleSel-' + id + '" data-id="' + id + '">' + roleOpts + '</select>' +
+        '<button type="button" class="act-role-save" data-id="' + id + '">保存</button>' +
+        '<button type="button" class="act-role-cancel" data-id="' + id + '">やめる</button>' +
+        '</div></td></tr>';
     return '<tr class="org-row" data-id="' + id + '">' +
       '<td class="org-check-cell"><input type="checkbox" class="org-check" data-id="' + id + '" aria-label="' + who + ' を選択"></td>' +
       '<td class="org-name-cell" data-id="' + id + '" title="タップで氏名を編集">' +
@@ -123,9 +169,9 @@
         '</span>' +
       '</td>' +
       '<td class="org-mail-cell">' + email + '</td>' +
-      '<td><span class="org-role-badge' + badgeCls + '">' + esc(role) + '</span></td>' +
+      roleCell +
       '<td><span class="org-status' + statusCls + '">' + esc(status) + '</span></td>' +
-      '</tr>';
+      '</tr>' + roleEditRow;
   }
   function buildAdminPanelHtml(organizers, summary) {
     // APP-UX-004B (作者承認 2026-07-03): 幹事管理の整列＋役割説明。
@@ -133,7 +179,8 @@
     //   ②adminMsg を一覧の下→フォーム直下へ移動（操作結果はスクロールせず見える位置に出す）
     //   ③役割説明 .role-help を新設（管理者＝幹事の招待・管理ができる幹事、の整理は作者提示済み）。
     //   id（inviteForm/inviteEmail/inviteRole/inviteBtn/adminMsg）と bind は全て温存。
-    var rows = (organizers || []).map(function (o) { return buildOrganizerRowHtml(o, organizers); }).join('');
+    var self = summary ? { userId: summary.selfUserId, email: summary.selfEmail } : null;   // ORG-ROLE-EDIT-001: 自分の行の判定用
+    var rows = (organizers || []).map(function (o) { return buildOrganizerRowHtml(o, organizers, self); }).join('');
     return '' +
       '<section class="card" id="adminPanel">' +
       '<h2>幹事の管理</h2>' +
@@ -329,6 +376,31 @@
         if (res && res.error) return { ok: false, message: '氏名を保存できませんでした（権限の可能性）: ' + res.error.message };
         return { ok: true, message: '氏名を「' + nm + '」に保存しました。' };
       });
+  }
+  // ORG-ROLE-EDIT-001: 既存の席の役割（role）を変更する。RLS 上 organizers_update は owner/admin のみ許可。
+  //   サーバ側には「認証可能な active owner/admin が 0 人になる変更を拒否する」トリガ（trg_organizers_last_admin）がある。
+  //   画面でも同じ条件を先に弾き、理由を平易な文で返す（トリガの生のエラー文を見せない）。
+  function updateOrganizerRole(client, id, role, organizers, self) {
+    if (EDITABLE_ROLES.indexOf(role) < 0) return Promise.resolve({ ok: false, message: '役割を選んでください。' });
+    var target = (organizers || []).filter(function (o) { return o && o.id === id; })[0];
+    if (!target) return Promise.resolve({ ok: false, message: '対象の幹事が見つかりません。画面を開き直してください。' });
+    var lock = organizerRoleLockReason(target, self);
+    if (lock) return Promise.resolve({ ok: false, message: organizerRoleLockMessage(lock) });
+    var who = (target.display_name && String(target.display_name).trim()) || target.email || 'この人';
+    if (target.role === role) return Promise.resolve({ ok: false, message: who + ' はすでに「' + ROLE_LABEL[role] + '」です。' });
+    if (role !== 'admin' && isLastActiveAdmin(organizers, target)) {
+      return Promise.resolve({ ok: false, message: '最後のオーナー/管理者の役割は下げられません。先に別の人を管理者にしてください。' });
+    }
+    return client.from('organizers').update({ role: role }).eq('id', id).then(function (res) {
+      if (res && res.error) {
+        // STYLE-GUIDE §4.3: 生のエラー文字列は画面に出さない（詳細は console.warn）・次の行動を1つ添える。
+        if (global.console && global.console.warn) {
+          global.console.warn('[auth] 役割の変更に失敗しました id=' + id + ' role=' + role + ' message=' + ((res.error && res.error.message) || '(空)'));
+        }
+        return { ok: false, message: '役割を変更できませんでした。通信の状態を確かめて、もう一度「保存」を押してください。' };
+      }
+      return { ok: true, message: who + ' の役割を「' + ROLE_LABEL[role] + '」に変更しました。' };
+    });
   }
   // status 変更（suspend/retire/active）。最後の active owner/admin を消す操作はクライアントでも弾く。
   function setOrganizerStatus(client, id, status, organizers) {
@@ -1862,6 +1934,39 @@
           updateOrganizerName(client, id, nm).then(function (r) { setMsg('adminMsg', r.message, r.ok ? 'ok' : 'err'); if (r.ok) refreshAdmin(); });
         });
       });
+      // ORG-ROLE-EDIT-001: 役割セルをタップ → その行の直下に編集欄を出す。保存で updateOrganizerRole。
+      function selfOf() { return lastSummary ? { userId: lastSummary.selfUserId, email: lastSummary.selfEmail } : null; }
+      function toggleRoleEdit(id, editing) {
+        Array.prototype.forEach.call(all('.org-role-edit-row'), function (r) {
+          var mine = r.getAttribute('data-id') === id;
+          r.style.display = (mine && editing) ? '' : 'none';   // 開くのは 1 行だけ（ほかは閉じる）
+        });
+        if (editing) {
+          var sel = first('.org-role-select[data-id="' + id + '"]');
+          // 開くたびに「いまの役割」を選び直す（前に選びかけて「やめる」を押した値を残さない）。
+          var cur = (lastOrganizers || []).filter(function (o) { return o && o.id === id; })[0];
+          if (sel && cur && EDITABLE_ROLES.indexOf(cur.role) >= 0) sel.value = cur.role;
+          if (sel && sel.focus) sel.focus();
+        }
+      }
+      Array.prototype.forEach.call(all('.org-role-cell'), function (cell) {
+        cell.addEventListener('click', function () {
+          var lock = cell.getAttribute('data-lock');
+          if (lock) { setMsg('adminMsg', organizerRoleLockMessage(lock), 'err'); return; }
+          toggleRoleEdit(cell.getAttribute('data-id'), true);
+        });
+      });
+      Array.prototype.forEach.call(all('.act-role-cancel'), function (n) { n.addEventListener('click', function () { toggleRoleEdit(n.getAttribute('data-id'), false); }); });
+      Array.prototype.forEach.call(all('.act-role-save'), function (n) {
+        n.addEventListener('click', function () {
+          var id = n.getAttribute('data-id'); var sel = first('.org-role-select[data-id="' + id + '"]'); var rv = sel ? sel.value : '';
+          updateOrganizerRole(client, id, rv, lastOrganizers, selfOf()).then(function (r) {
+            if (!r.ok) { setMsg('adminMsg', r.message, 'err'); return; }
+            // 一覧を取り直すと画面が描き直され、結果メッセージも消える。描き直しのあとに出し直す（結果は見える位置に残す）。
+            refreshAdmin().then(function () { setMsg('adminMsg', r.message, 'ok'); });
+          });
+        });
+      });
     }
     function refreshAdmin() {
       if (!lastSummary || !lastSummary.isAdmin) return Promise.resolve();
@@ -1878,6 +1983,9 @@
         var email = (session.user && session.user.email) || '';
         return claimAndLoadMemberships(client).then(function (r) {
           var summary = summarizeMemberships(r.memberships);
+          // ORG-ROLE-EDIT-001: 幹事管理で「自分の行」を見分けるため、ログイン中の本人の id とメールを持たせる。
+          summary.selfUserId = (session.user && session.user.id) || '';
+          summary.selfEmail = email;
           if (!summary.isRegistered || !summary.isActive) { showUnregistered(email); return; }
           // ADMIN-ENTRY-REDIRECT: マジックリンク帰着かつ登録済み・有効ならポータルへ転送（管理画面は素通り）。
           if (fromMagicLink && !redirected) { goToPortalAfterLogin(); return; }
@@ -1966,6 +2074,10 @@
     fetchOrganizers: fetchOrganizers,
     inviteOrganizer: inviteOrganizer,
     updateOrganizerName: updateOrganizerName,
+    updateOrganizerRole: updateOrganizerRole,
+    isSelfOrganizer: isSelfOrganizer,
+    organizerRoleLockReason: organizerRoleLockReason,
+    organizerRoleLockMessage: organizerRoleLockMessage,
     setOrganizerStatus: setOrganizerStatus,
     signOut: signOut,
     // B-1 read-only（#343）
