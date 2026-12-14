@@ -39,7 +39,7 @@ const fs = require('fs');
 const { chromium } = require('playwright');
 
 function parseArgs(argv) {
-  const a = { files: [], seeds: [1, 20], steps: 160, out: null, verbose: false, stripHidden: { classes: [], ids: [], comments: false }, viewport: { width: 414, height: 896 } };
+  const a = { files: [], seeds: [1, 20], steps: 160, out: null, verbose: false, stripHidden: { classes: [], ids: [], comments: false, emptyStateKeys: [] }, viewport: { width: 414, height: 896 } };
   for (let i = 2; i < argv.length; i++) {
     const x = argv[i];
     if (x === '--seeds') { const m = /^(\d+)-(\d+)$/.exec(argv[++i] || ''); if (!m) return null; a.seeds = [Number(m[1]), Number(m[2])]; }
@@ -50,6 +50,7 @@ function parseArgs(argv) {
     else if (x === '--strip-hidden') { const c = argv[++i] || ''; if (!/^[A-Za-z0-9_-]+$/.test(c)) return null; a.stripHidden.classes.push(c); }
     else if (x === '--ignore-html-comments') { a.stripHidden.comments = true; }
     else if (x === '--strip-id') { const c = argv[++i] || ''; if (!/^[A-Za-z0-9_-]+$/.test(c)) return null; a.stripHidden.ids.push(c); }
+    else if (x === '--ignore-empty-state-key') { const c = argv[++i] || ''; if (!/^[A-Za-z0-9_-]+$/.test(c)) return null; a.stripHidden.emptyStateKeys.push(c); }
     else if (x.startsWith('--')) return null;
     else a.files.push(x);
   }
@@ -105,11 +106,35 @@ function initScript(opt) {
   window.prompt = function (m, d) { var r = nextAnswer(); var v = r < 0.15 ? null : (r < 0.3 ? '' : 'クラス' + Math.floor(r * 90)); window.__eq.log.push('prompt:' + String(m) + '=>' + v); return v; };
   window.print = function () { window.__eq.log.push('print'); };
   window.open = function (u) { window.__eq.log.push('open:' + String(u)); return null; };
+  var eqEmptyKeys = (opt && opt.emptyStateKeys) || [];
+  function eqAllEmpty(x) {
+    if (x === null) return true;
+    if (Array.isArray(x)) { for (var a1 = 0; a1 < x.length; a1++) if (!eqAllEmpty(x[a1])) return false; return true; }
+    if (typeof x === 'object') { for (var k1 in x) if (Object.prototype.hasOwnProperty.call(x, k1) && !eqAllEmpty(x[k1])) return false; return true; }
+    return false;
+  }
+  function eqStripEmpty(v) {
+    if (!v || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.map(eqStripEmpty);
+    var out = {};
+    Object.keys(v).forEach(function (k2) {
+      if (eqEmptyKeys.indexOf(k2) >= 0 && eqAllEmpty(v[k2])) return;
+      var val = v[k2];
+      if (typeof val === 'string' && val.length > 1 && val.charAt(0) === '{') { try { val = JSON.stringify(eqStripEmpty(JSON.parse(val))); } catch (e1) {} }
+      else val = eqStripEmpty(val);
+      out[k2] = val;
+    });
+    return out;
+  }
   var RealBlob = window.Blob;
   window.Blob = function (parts, opts) {
     try {
       var txt = (parts || []).map(function (p) { return typeof p === 'string' ? p : '[bin]'; }).join('');
-      window.__eq.log.push('blob:' + ((opts && opts.type) || '') + ':' + txt.length + ':' + fnv(txt));
+      // --ignore-empty-state-key: JSON の書き出し（バックアップ）も、保存データと同じ規則で「空の新しい項目」を外してから指紋を取る。
+      //   復元の操作で使う lastJson は元のまま（それぞれの版が、自分の書き出した内容を読む）。
+      var ftxt = txt;
+      if (eqEmptyKeys.length && txt.charAt(0) === '{') { try { ftxt = JSON.stringify(eqStripEmpty(JSON.parse(txt))); } catch (eN) { ftxt = txt; } }
+      window.__eq.log.push('blob:' + ((opts && opts.type) || '') + ':' + ftxt.length + ':' + fnv(ftxt));
       if (txt.charAt(0) === '{') window.__eq.lastJson = txt;   // バックアップの中身（復元の操作で使う）
     } catch (e) { window.__eq.log.push('blob:?'); }
     return new RealBlob(parts, opts);
@@ -282,8 +307,35 @@ function digest(strip) {
     var cl = c.cloneNode(true); var xs = cl.querySelectorAll(sel); for (var q = 0; q < xs.length; q++) xs[q].parentNode.removeChild(xs[q]);
     return noCmt(cl.outerHTML);
   };
+  // --ignore-empty-state-key <key>: 保存データ（JSON）の中の <key> が「空」のとき（null・空の配列・空のオブジェクトだけで
+  //   できているとき）、その項目を比較から外す（意図して足した、中身の無い新しい項目のため。例: 不戦勝が 1 つも無い byes）。
+  //   中身が 1 つでも入っていれば外さない＝実際に記録された違いは必ず数える。JSON 文字列の入れ子（undo の控え）も辿る。
+  var emptyKeys = (strip && strip.emptyStateKeys) || [];
+  var allEmpty = function (x) {
+    if (x === null) return true;
+    if (Array.isArray(x)) { for (var a1 = 0; a1 < x.length; a1++) if (!allEmpty(x[a1])) return false; return true; }
+    if (typeof x === 'object') { for (var k1 in x) if (Object.prototype.hasOwnProperty.call(x, k1) && !allEmpty(x[k1])) return false; return true; }
+    return false;
+  };
+  var stripEmpty = function (v) {
+    if (!v || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.map(stripEmpty);
+    var out = {};
+    Object.keys(v).forEach(function (k2) {
+      if (emptyKeys.indexOf(k2) >= 0 && allEmpty(v[k2])) return;
+      var val = v[k2];
+      if (typeof val === 'string' && val.length > 1 && val.charAt(0) === '{') { try { val = JSON.stringify(stripEmpty(JSON.parse(val))); } catch (e1) {} }
+      else val = stripEmpty(val);
+      out[k2] = val;
+    });
+    return out;
+  };
+  var lsNorm = function (s) {
+    if (!emptyKeys.length) return s;
+    try { var pj = JSON.parse(s); if (!pj || typeof pj !== 'object') return s; return JSON.stringify(stripEmpty(pj)); } catch (e2) { return s; }
+  };
   var f = window.__eq.fnv, o = { ls: {}, dom: [], vals: '', log: '', title: document.title };
-  try { var keys = Object.keys(localStorage).sort(); for (var i = 0; i < keys.length; i++) o.ls[keys[i]] = f(String(localStorage.getItem(keys[i]))); } catch (e) { o.ls = 'err'; }
+  try { var keys = Object.keys(localStorage).sort(); for (var i = 0; i < keys.length; i++) o.ls[keys[i]] = f(lsNorm(String(localStorage.getItem(keys[i])))); } catch (e) { o.ls = 'err'; }
   try { var sk = Object.keys(sessionStorage).sort(); o.ss = f(sk.map(function (k) { return k + '=' + sessionStorage.getItem(k); }).join('\n')); } catch (e) {}
   var roots = [document.head, document.body];
   for (var ri = 0; ri < roots.length; ri++) {
@@ -324,8 +376,35 @@ function dumpDetail(strip) {
     var cl = c.cloneNode(true); var xs = cl.querySelectorAll(sel); for (var q = 0; q < xs.length; q++) xs[q].parentNode.removeChild(xs[q]);
     return noCmt(cl.outerHTML);
   };
+  // --ignore-empty-state-key <key>: 保存データ（JSON）の中の <key> が「空」のとき（null・空の配列・空のオブジェクトだけで
+  //   できているとき）、その項目を比較から外す（意図して足した、中身の無い新しい項目のため。例: 不戦勝が 1 つも無い byes）。
+  //   中身が 1 つでも入っていれば外さない＝実際に記録された違いは必ず数える。JSON 文字列の入れ子（undo の控え）も辿る。
+  var emptyKeys = (strip && strip.emptyStateKeys) || [];
+  var allEmpty = function (x) {
+    if (x === null) return true;
+    if (Array.isArray(x)) { for (var a1 = 0; a1 < x.length; a1++) if (!allEmpty(x[a1])) return false; return true; }
+    if (typeof x === 'object') { for (var k1 in x) if (Object.prototype.hasOwnProperty.call(x, k1) && !allEmpty(x[k1])) return false; return true; }
+    return false;
+  };
+  var stripEmpty = function (v) {
+    if (!v || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.map(stripEmpty);
+    var out = {};
+    Object.keys(v).forEach(function (k2) {
+      if (emptyKeys.indexOf(k2) >= 0 && allEmpty(v[k2])) return;
+      var val = v[k2];
+      if (typeof val === 'string' && val.length > 1 && val.charAt(0) === '{') { try { val = JSON.stringify(stripEmpty(JSON.parse(val))); } catch (e1) {} }
+      else val = stripEmpty(val);
+      out[k2] = val;
+    });
+    return out;
+  };
+  var lsNorm = function (s) {
+    if (!emptyKeys.length) return s;
+    try { var pj = JSON.parse(s); if (!pj || typeof pj !== 'object') return s; return JSON.stringify(stripEmpty(pj)); } catch (e2) { return s; }
+  };
   var o = { ls: {}, dom: {}, log: window.__eq.log.slice(-12) };
-  try { Object.keys(localStorage).forEach(function (k) { o.ls[k] = String(localStorage.getItem(k)); }); } catch (e) {}
+  try { Object.keys(localStorage).forEach(function (k) { o.ls[k] = lsNorm(String(localStorage.getItem(k))); }); } catch (e) {}
   [document.head, document.body].forEach(function (root) { for (var j = 0; j < root.children.length; j++) { var c = root.children[j]; if (c.tagName === 'SCRIPT' || c.tagName === 'STYLE') continue; o.dom[c.tagName + '#' + (c.id || '') + '@' + j] = html(c); } });
   return o;
 }
@@ -409,6 +488,7 @@ async function openPage(browser, file, opt) {
 async function runSeed(browser, files, seed, steps, verbose, viewport, stripHidden) {
   const { plan, opt } = buildScript(seed, steps);
   opt.viewport = viewport;
+  opt.emptyStateKeys = (stripHidden && stripHidden.emptyStateKeys) || [];
   const P = await Promise.all(files.map((f) => openPage(browser, f, opt)));
   const trace = []; const errAt = []; let errSeen = 0;
   let result = { seed, steps: 0, ok: true };
@@ -496,7 +576,7 @@ async function runSeed(browser, files, seed, steps, verbose, viewport, stripHidd
 
 (async () => {
   const a = parseArgs(process.argv);
-  if (!a) { console.error('使い方: node test/tools/equivalence_monkey.js <基準.html> <対象.html> [--seeds 1-50] [--steps 160] [--viewport 414x896] [--out 結果.json] [--strip-hidden <class>] [--strip-id <id>] [--ignore-html-comments] [--verbose]'); process.exit(2); }
+  if (!a) { console.error('使い方: node test/tools/equivalence_monkey.js <基準.html> <対象.html> [--seeds 1-50] [--steps 160] [--viewport 414x896] [--out 結果.json] [--strip-hidden <class>] [--strip-id <id>] [--ignore-html-comments] [--ignore-empty-state-key <key>] [--verbose]'); process.exit(2); }
   for (const f of a.files) if (!fs.existsSync(f)) { console.error('ファイルが無い: ' + f); process.exit(2); }
   const browser = await chromium.launch(process.env.PW_CHROME ? { executablePath: process.env.PW_CHROME } : {});
   const results = []; let bad = 0, flaky = 0, totalSteps = 0; const kinds = {};

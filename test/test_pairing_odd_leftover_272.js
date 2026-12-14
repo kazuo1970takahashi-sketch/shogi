@@ -240,11 +240,21 @@ function assignedSet(pairings){
   var env1d=loadEnv();
   var s1d=env1d.normalizeState({rounds:4,started:true,
     classes:[{id:'A',name:'Aクラス',started:true},{id:'B',name:'Bクラス',started:true}],
-    players:{A:makePlayers('A',5),B:[]},pairings:{A:[],B:[]},results:{A:[],B:[]}});
+    players:{A:makePlayers('A',6),B:[]},pairings:{A:[],B:[]},results:{A:[],B:[]}});
   s1d.pairings.A=[{p1:'a1',p2:'a2',winner:'a1',lastModifiedBy:'auto'},{p1:'a3',p2:'a4',winner:'a3',lastModifiedBy:'auto'}];
   env1d._setState(s1d);
   var h1d=env1d.buildCurrentPairingsHtml('A',1,false);
-  assert(h1d.indexOf('1局目に入らないまま待機')>=0, 'SUBMIT-2e 1回戦・未割当ありの確定前に注意書きを表示');
+  // BYE-WIN-001 意図的更新: 未割当が 1 人だけのときは不戦勝の案内に変わった（下の SUBMIT-2e'）。
+  //   「待機のまま（不戦勝なし）」の注意書きは未割当 2 人以上のときに出るので、fixture を 6 名（未割当 2 名）にした。
+  assert(h1d.indexOf('1局目に入らないまま待機')>=0 && h1d.indexOf('不戦勝（1勝）')<0, 'SUBMIT-2e 1回戦・未割当2名の確定前に注意書きを表示（不戦勝の案内は出さない）');
+  var env1d2=loadEnv();
+  var s1d2=env1d2.normalizeState({rounds:4,started:true,
+    classes:[{id:'A',name:'Aクラス',started:true},{id:'B',name:'Bクラス',started:true}],
+    players:{A:makePlayers('A',5),B:[]},pairings:{A:[],B:[]},results:{A:[],B:[]}});
+  s1d2.pairings.A=[{p1:'a1',p2:'a2',winner:'a1',lastModifiedBy:'auto'},{p1:'a3',p2:'a4',winner:'a3',lastModifiedBy:'auto'}];
+  env1d2._setState(s1d2);
+  var h1d2=env1d2.buildCurrentPairingsHtml('A',1,false);
+  assert(h1d2.indexOf('不戦勝（1勝）')>=0 && h1d2.indexOf('棄権')>=0 && h1d2.indexOf('1局目に入らないまま待機')<0, "SUBMIT-2e' 1回戦・未割当1名は「確定すると不戦勝（1勝）」と、避ける手段（棄権）を表示（BYE-WIN-001）");
   // 反例: 2回戦以降（results 非空）には1局目の注意書きを出さない（待機は既存の待機バナーが担う）
   var env1e=loadEnv(); stateRound2(env1e,'A',5);
   var s1e=env1e._getState();
@@ -257,7 +267,7 @@ function assignedSet(pairings){
   var env1f=loadEnv();
   var s1f=env1f.normalizeState({rounds:1,started:true,
     classes:[{id:'A',name:'Aクラス',started:true},{id:'B',name:'Bクラス',started:true}],
-    players:{A:makePlayers('A',5),B:[]},pairings:{A:[],B:[]},results:{A:[],B:[]}});
+    players:{A:makePlayers('A',6),B:[]},pairings:{A:[],B:[]},results:{A:[],B:[]}});   // BYE-WIN-001: 未割当 2 名（1 名だと不戦勝の案内に変わる）
   s1f.pairings.A=[{p1:'a1',p2:'a2',winner:'a1',lastModifiedBy:'auto'},{p1:'a3',p2:'a4',winner:'a3',lastModifiedBy:'auto'}];
   env1f._setState(s1f);
   var h1f=env1f.buildCurrentPairingsHtml('A',1,false);
@@ -312,9 +322,10 @@ function assignedSet(pairings){
   envOdd.generatePairing('A');
   var leftover=envOdd.getRoundLeftoverPlayers('A')[0];
   var htmlOdd=envOdd.buildCurrentPairingsHtml('A',2,false);
-  assert(htmlOdd.indexOf('待機')>=0, 'DISPLAY-1 奇数2回戦は「待機」表示を出す');
+  // BYE-WIN-001 意図的更新: 待機が 1 人だけのときは「抜け番＝確定すると不戦勝（1勝）」の案内に変わった。
+  assert(htmlOdd.indexOf('抜け番')>=0, 'DISPLAY-1 奇数2回戦は「抜け番」表示を出す');
   assert(htmlOdd.indexOf(leftover.name)>=0, 'DISPLAY-2 待機表示に待機者の氏名を含む');
-  assert(htmlOdd.indexOf('不戦勝にはなりません')>=0, 'DISPLAY-3 「不戦勝にはなりません」を明記（誤解防止）');
+  assert(htmlOdd.indexOf('不戦勝（1勝）')>=0 && htmlOdd.indexOf('不戦勝にはなりません')<0, 'DISPLAY-3 待機1名は「確定すると不戦勝（1勝）」を明記（BYE-WIN-001）');
 
   var envEven=loadEnv(); stateRound2(envEven,'A',6);
   envEven.generatePairing('A');

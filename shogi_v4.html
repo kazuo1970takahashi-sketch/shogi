@@ -438,6 +438,14 @@ body.sb-active{overflow:hidden}
 .sb-mark-win{color:#1b7a2e}
 .sb-mark-lose{color:#b23030}
 .sb-mark-none{color:#bbb}
+/* BYE-WIN-001: 不戦勝の印（□）と添え書き。星取表・最終結果・過去の結果で共通に使う。 */
+.sb-mark-bye{color:#1b7a2e}
+.bye-mark{font-weight:bold;color:#27500A}
+.bye-label{font-size:15px;color:#555}
+.bye-line{display:flex;align-items:center;gap:6px;padding:6px 8px;background:#f8f8f8;border-radius:6px;margin-bottom:3px;font-size:15px}
+.bye-line-name{font-weight:500}
+.bye-line-tag{color:#27500A;font-weight:500;white-space:nowrap}
+.bye-line button{min-height:44px;padding:2px 12px;font-size:15px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;margin-left:auto;flex-shrink:0}
 .sb-opp{font-size:10px;color:#777;display:block;margin-top:1px}
 /* SCOREBOARD-INPROGRESS-MARKS-001 (#832 作者決定3): 確定前の回戦は「確定値と誤認させない」ため
    淡色＋点線の下線＋薄い背景で区別する。幹事が回戦を確定すると通常表示に変わる（凡例で明示）。 */
@@ -1501,6 +1509,81 @@ function calcTotal(){
   return t;
 }
 
+// ============================================================
+// BYE-WIN-001（作者裁定 2026-12-14）: 抜け番の不戦勝。
+//   回戦を確定したとき、組み合わせに入っていない在籍者（棄権者を除く）が「1人だけ」なら、
+//   その人にその回戦の不戦勝（1勝）を記録する。2人以上残っているときは付けない（組めたはずなので待機のまま）。
+//   保存先は対局の記録（state.results）とは別の state.byes[cls]＝回戦ごとの配列（要素は player id か null）。
+//     - results の match は {p1,p2,winner} の形を保つ（normalizeState / 公開 snapshot が p1・p2 の両方を要求するため、
+//       相手のいない行を results に混ぜると読込で消える）。
+//     - 読むときは必ず byeRoundsIn を通す。ここで「確定済みの回戦ぶんだけ」「このクラスに居る id だけ」
+//       「その回戦で対局していない人だけ」に絞るので、リセット後に古い値が残っていても数えない
+//       （submitRound は確定のたびにその回戦の要素を書き直す）。
+//   順位: 不戦勝は勝ち数（A）に 1 を足す。相手がいないので B（相手の勝ち数の合計）と C には何も足さない。
+//         ほかの人の B・C を計算するときの「相手の勝ち数」には、その相手の不戦勝も含める。
+// ============================================================
+// 純粋関数: 確定済みの各回戦について、不戦勝の player id（無ければ null）を並べて返す（長さ＝確定済みの回戦数）。
+function byeRoundsIn(st,cls){
+  var out=[];
+  var rs=(st&&st.results&&Array.isArray(st.results[cls]))?st.results[cls]:[];
+  var bs=(st&&st.byes&&Array.isArray(st.byes[cls]))?st.byes[cls]:[];
+  var ps=(st&&st.players&&Array.isArray(st.players[cls]))?st.players[cls]:[];
+  var known={};
+  for(var i=0;i<ps.length;i++){if(ps[i]&&typeof ps[i].id==='string'&&ps[i].id)known[ps[i].id]=true;}
+  for(var r=0;r<rs.length;r++){
+    var id=bs[r];
+    var ok=(typeof id==='string'&&id!==''&&known[id]===true);
+    if(ok){
+      var round=Array.isArray(rs[r])?rs[r]:[];
+      for(var m=0;m<round.length;m++){
+        var mt=round[m];
+        if(mt&&(mt.p1===id||mt.p2===id)){ok=false;break;}
+      }
+    }
+    out.push(ok?id:null);
+  }
+  return out;
+}
+// 純粋関数: player id → 不戦勝の回数。
+function byeCountsIn(st,cls){
+  var counts={};
+  var rounds=byeRoundsIn(st,cls);
+  for(var r=0;r<rounds.length;r++){
+    if(rounds[r])counts[rounds[r]]=(counts[rounds[r]]||0)+1;
+  }
+  return counts;
+}
+function getByeRounds(cls){return byeRoundsIn(state,cls);}
+function getByeCounts(cls){return byeCountsIn(state,cls);}
+// いまの組み合わせを確定したら不戦勝になる人（居なければ null）。
+//   在籍者（棄権者を除く）のうち、いまの組み合わせに入っていない人が「ちょうど1人」のときだけ、その人の id。
+function byeCandidateForCurrentRound(cls){
+  var ps=(state&&state.players&&Array.isArray(state.players[cls]))?state.players[cls]:[];
+  var pairings=(state&&state.pairings&&Array.isArray(state.pairings[cls]))?state.pairings[cls]:[];
+  if(pairings.length===0)return null;
+  var assigned={};
+  for(var i=0;i<pairings.length;i++){
+    var m=pairings[i];if(!m)continue;
+    if(m.p1)assigned[m.p1]=true;
+    if(m.p2)assigned[m.p2]=true;
+  }
+  var waiting=[];
+  for(var j=0;j<ps.length;j++){
+    var p=ps[j];
+    if(!p||!p.id||p.withdrawn)continue;
+    if(!assigned[p.id])waiting.push(p.id);
+  }
+  return waiting.length===1?waiting[0]:null;
+}
+// 確定した回戦（0 始まり）の不戦勝を書き込む（id が null なら「不戦勝なし」）。途中の回戦の要素は null で埋める。
+function setByeForRound(cls,roundIdx,id){
+  if(!state.byes||typeof state.byes!=='object')state.byes={};
+  if(!Array.isArray(state.byes[cls]))state.byes[cls]=[];
+  for(var k=state.byes[cls].length;k<roundIdx;k++)state.byes[cls][k]=null;
+  state.byes[cls][roundIdx]=id||null;
+  state.byes[cls].length=roundIdx+1;
+}
+
 function getWins(cls){
   var wins={};
   var players=state.players[cls];
@@ -1511,6 +1594,11 @@ function getWins(cls){
       var match=results[r][m];
       if(match.winner)wins[match.winner]=(wins[match.winner]||0)+1;
     }
+  }
+  // BYE-WIN-001: 不戦勝を勝ち数に含める（次の回戦の組み合わせ・暫定成績・対局カードの勝敗数に効く）。
+  var byeCounts=getByeCounts(cls);
+  for(var bid in byeCounts){
+    if(Object.prototype.hasOwnProperty.call(byeCounts,bid)&&Object.prototype.hasOwnProperty.call(wins,bid))wins[bid]+=byeCounts[bid];
   }
   return wins;
 }
@@ -1810,6 +1898,8 @@ function normalizeState(raw){
     tournament_kind:(s.tournament_kind==='guest')?'guest':'normal',
     pairings:emptyClassDict(classes,function(){return [];}),
     results:emptyClassDict(classes,function(){return [];}),
+    // BYE-WIN-001: 回戦ごとの不戦勝（player id か null）。旧データ（byes なし）は空＝不戦勝なし。
+    byes:emptyClassDict(classes,function(){return [];}),
     started:false,
     // CLUB-PROFILE-001: normalizeState の schema base は factory 固定（profileReport ではない）。
     //   本関数はインポート／undo 復元／ライブ閲覧／クラウド過去大会閲覧の計7経路で呼ばれるため、
@@ -1875,6 +1965,9 @@ function normalizeState(raw){
     base.results[cls]=((s.results&&Array.isArray(s.results[cls]))?s.results[cls]:[]).map(function(round){
       return Array.isArray(round)?round.map(sanitizeMatch).filter(function(m){return m.p1&&m.p2;}):[];
     });
+    // BYE-WIN-001: byes は「確定済みの回戦ぶん・このクラスに居る id・その回戦で対局していない人」だけを残す
+    //   （byeRoundsIn と同じ規則。長さは results に揃える）。不正な値・旧データは null。
+    base.byes[cls]=byeRoundsIn({players:base.players,results:base.results,byes:(s.byes&&typeof s.byes==='object')?s.byes:{}},cls);
   });
   if(s.report&&typeof s.report==='object'){
     // REPORT-UX-006A: place は normalizeReportPlace で trim/fallback して復元する。
@@ -3358,6 +3451,8 @@ function classChangeBlockReason(playerId,oldCls,state){
       if(rm&&(rm.p1===playerId||rm.p2===playerId))n++;
     }
   }
+  // BYE-WIN-001: 不戦勝も「このクラスでの勝敗結果」に数える（別クラスへ移すと、元クラスの不戦勝が宙に浮くため）。
+  n+=(byeCountsIn(state,oldCls)[playerId]||0);
   if(n>0)return {kind:'has_results',count:n};
   return null;
 }
@@ -7717,6 +7812,8 @@ function removePlayer(id,cls,onDone){
       if(rm.p1===id||rm.p2===id)pastMatches++;
     }
   }
+  // BYE-WIN-001: 不戦勝も過去の成績として数える（不戦勝のある人を削除すると成績が消えるため、対局と同じく守る）。
+  pastMatches+=(getByeCounts(cls)[id]||0);
   // ROUND-CLASS-START-005 (spec §7.5 / §15.1 row 3 持ち越し):
   //   過去対局保護は当該 player の所属 class の started 状態だけで判定する。
   //   旧 state.started (all-class OR) では、他クラスが開始済だと未開始クラスの
@@ -9742,7 +9839,7 @@ function resetClassForClass(classId){
 //     - 奇数グループは1名が必ず別群と組むため、最低限の cross-group ペア数を控除
 //   A-5 で本格マッチング（Blossom 等）に置換予定。
 // ============================================================
-function evaluatePairingQuality(pairings, results, players){
+function evaluatePairingQuality(pairings, results, players, byeCounts){
   var safePairings=Array.isArray(pairings)?pairings:[];
   var safeResults=Array.isArray(results)?results:[];
   var safePlayers=Array.isArray(players)?players:[];
@@ -9756,6 +9853,13 @@ function evaluatePairingQuality(pairings, results, players){
     for(var m=0;m<round.length;m++){
       var w=round[m]&&round[m].winner;
       if(w&&typeof wins[w]==='number')wins[w]+=1;
+    }
+  }
+  // BYE-WIN-001: 不戦勝も勝ち数に含める（組み合わせは不戦勝を含めた勝ち数で組むので、評価も同じ物差しにする）。
+  //   第4引数を渡さない呼び出しは従来と同じ結果。
+  if(byeCounts&&typeof byeCounts==='object'){
+    for(var bq in byeCounts){
+      if(Object.prototype.hasOwnProperty.call(byeCounts,bq)&&typeof wins[bq]==='number'&&typeof byeCounts[bq]==='number')wins[bq]+=byeCounts[bq];
     }
   }
 
@@ -10769,7 +10873,11 @@ function submitRound(cls){
   if(state.pairings[cls].length===0&&state.players[cls].length>=1){
     alert('この回戦の組み合わせがありません。「組み合わせを再生成」で対局を作成してください。');return;
   }
+  // BYE-WIN-001: 確定の直前に「組み合わせに入っていない在籍者が1人だけ」かを見て、その人をこの回戦の不戦勝にする。
+  //   2人以上・0人のときは null（不戦勝なし）。次の回戦の組み合わせ（generatePairing）は不戦勝を含めた勝ち数で組む。
+  var byeId_sr=byeCandidateForCurrentRound(cls);
   state.results[cls].push(JSON.parse(JSON.stringify(state.pairings[cls])));
+  setByeForRound(cls,state.results[cls].length-1,byeId_sr);
   state.pairings[cls]=[];
   if(state.results[cls].length<roundsForClass(cls))generatePairing(cls);
   renderTournament(cls);save();
@@ -10872,6 +10980,7 @@ function buildPlayedHistoryHtml(cls, sorted, played, isSP){
 function buildPastResultsHtml(cls){
   if(state.results[cls].length===0)return '';
   var html='<h3>過去の結果（クリックで修正）</h3>';
+  var pastByes=getByeRounds(cls);   // BYE-WIN-001
   for(var rr=0;rr<state.results[cls].length;rr++){
     html+='<div style="margin-bottom:8px"><div style="font-size:15px;font-weight:500;color:#1F3864;margin-bottom:4px">'+(rr+1)+'回戦</div>';
     for(var mm=0;mm<state.results[cls][rr].length;mm++){
@@ -10887,9 +10996,30 @@ function buildPastResultsHtml(cls){
         +'<button id="editpast_'+cls+'_'+rr+'_'+mm+'" style="min-height:44px;padding:2px 12px;font-size:15px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;margin-left:auto;flex-shrink:0">修正</button>'
         +'</div>';
     }
+    // BYE-WIN-001: その回戦の不戦勝を 1 行で出す。「取り消す」は、来ていない人に付いてしまったとき等の戻し口。
+    if(pastByes[rr]){
+      html+='<div class="bye-line"><span class="bye-line-name">'+escapeHtml(getNameWithNo(pastByes[rr],cls))+'</span>'
+        +'<span class="bye-line-tag">□ 不戦勝（1勝）</span>'
+        +'<button type="button" id="cancelbye_'+cls+'_'+rr+'">不戦勝を取り消す</button></div>';
+    }
     html+='</div>';
   }
   return html;
+}
+
+// BYE-WIN-001: 確定済みの回戦の不戦勝を取り消す（確認つき）。対局の結果は変えない。取り消すとその人の勝ち数が 1 減る。
+//   すでに作ってある次の回戦の組み合わせは作り直さない（勝敗の入力が消えるのを避ける。「組み合わせを再生成」は従来どおり使える）。
+function cancelByeForRound(cls,roundIdx){
+  var id=getByeRounds(cls)[roundIdx];
+  if(!id)return;
+  appConfirm(getName(id,cls)+'さんの'+(roundIdx+1)+'回戦の不戦勝を取り消します。\n勝ち数が 1 つ減り、順位が変わることがあります。取り消したあと、元には戻せません。\nよろしいですか？',function(_ok){
+    if(!_ok)return;
+    if(getByeRounds(cls)[roundIdx]!==id)return;
+    state.byes[cls][roundIdx]=null;
+    save();
+    renderTournament(cls);
+    if(typeof showToast==='function')showToast('\u2713 不戦勝を取り消しました');
+  },{danger:true,okText:'取り消す',cancelText:'やめる'});
 }
 
 function buildCurrentPairingsHtml(cls, roundNum, done){
@@ -10910,11 +11040,17 @@ function buildCurrentPairingsHtml(cls, roundNum, done){
   var leftoverPlayers=getRoundLeftoverPlayers(cls);
   if(leftoverPlayers.length>0){
     var leftoverNames=leftoverPlayers.map(function(p){return getName(p.id,cls);}).join('、');
+    // BYE-WIN-001: 待機が 1 人だけなら、確定でその人が不戦勝（1勝）になることを確定の前に知らせる。
+    //   来ていない人に勝ちが付くのを防ぐ手段（棄権にする）を 1 つ添える。2 人以上のときは従来どおり（不戦勝は付かない）。
+    if(leftoverPlayers.length===1&&byeCandidateForCurrentRound(cls)===leftoverPlayers[0].id){
+      html+='<div class="alert alert-warn" style="margin-bottom:12px">⚠ '+escapeHtml(leftoverNames)+'さんは今回戦の抜け番です。この回戦を確定すると<strong>不戦勝（1勝）</strong>になります。<div style="font-size:15px;color:#666;margin-top:4px">※ 会場に来ていない場合は、確定の前に参加者一覧で「棄権」にしてください（棄権の人には不戦勝が付きません）。</div></div>';
+    }else{
     html+='<div class="alert alert-warn" style="margin-bottom:12px">⚠ 今回戦の組み合わせに入っていない待機者がいます（不戦勝にはなりません）：'+escapeHtml(leftoverNames)+'<div style="font-size:15px;color:#666;margin-top:4px">※ 待機者は勝敗に影響しません。確定すると次の回戦で組み合わせに戻ります。</div></div>';
+    }
   }
 
   // A-4 §1, §6: ペアリング品質評価 → 警告バナー（表示のみ・ブロックしない）
-  var quality=evaluatePairingQuality(state.pairings[cls],state.results[cls],state.players[cls]);
+  var quality=evaluatePairingQuality(state.pairings[cls],state.results[cls],state.players[cls],getByeCounts(cls));
   if(quality.warningHit){
     var warns=[];
     // WARNBANNER-846-UNAVOIDABLE-REMATCH-001: 全員と対戦済みで再戦が数学的に不可避のときは、
@@ -10974,6 +11110,11 @@ function buildCurrentPairingsHtml(cls, roundNum, done){
       if(pcMatch.p1&&Object.prototype.hasOwnProperty.call(pcTotals,pcMatch.p1))pcTotals[pcMatch.p1]++;
       if(pcMatch.p2&&Object.prototype.hasOwnProperty.call(pcTotals,pcMatch.p2))pcTotals[pcMatch.p2]++;
     }
+  }
+  // BYE-WIN-001: getWins は不戦勝を含むので、確定済みの数（totals）にも不戦勝を足す（負け数＝totals−勝ち数 を保つ）。
+  var pcByes=getByeCounts(cls);
+  for(var pcB in pcByes){
+    if(Object.prototype.hasOwnProperty.call(pcByes,pcB)&&Object.prototype.hasOwnProperty.call(pcTotals,pcB))pcTotals[pcB]+=pcByes[pcB];
   }
   var pcPlayerById={};
   for(var pcJ=0;pcJ<state.players[cls].length;pcJ++)pcPlayerById[state.players[cls][pcJ].id]=state.players[cls][pcJ];
@@ -11099,7 +11240,12 @@ function buildCurrentPairingsHtml(cls, roundNum, done){
       var frTail=(roundsForClass(cls)<=1)
         ?'は1局も対局しないまま、このクラスの全日程が終了します（このクラスは全1回戦です）。対局させる場合は確定の前に対局を追加してください。'
         :'は1局目に入らないまま待機となり、2回戦からの参加になります。1局目に入れる場合は確定の前に対局を追加してください。';
+      // BYE-WIN-001: 未割当が 1 人だけなら、確定でその人が不戦勝（1勝）になる。確定の前に知らせ、避ける手段を添える。
+      if(frUnassigned.length===1&&byeCandidateForCurrentRound(cls)===frUnassigned[0].id){
+        html+='<div class="alert alert-warn" style="margin:8px 0 0">⚠ 確定すると、'+escapeHtml(frNameStr)+'さんは1局目の抜け番として<strong>不戦勝（1勝）</strong>になります。対局させる場合は確定の前に対局を追加してください。会場に来ていない場合は、確定の前に参加者一覧で「棄権」にしてください（棄権の人には不戦勝が付きません）。</div>';
+      }else{
       html+='<div class="alert alert-warn" style="margin:8px 0 0">⚠ 確定すると、未割当 <strong>'+frUnassigned.length+'名</strong>（'+escapeHtml(frNameStr)+'）'+frTail+'</div>';
+      }
     }
   }
   html+='<div style="display:flex;gap:8px;margin-top:8px">'
@@ -11157,6 +11303,11 @@ function bindTournamentEvents(cls){
         if(btn)btn.addEventListener('click',function(){editPastResult(c,ri,mi);});
       })(rr,mm,cls);
     }
+    // BYE-WIN-001: 「不戦勝を取り消す」（その回戦に不戦勝があるときだけボタンが在る）。
+    (function(ri,c){
+      var bbtn=document.getElementById('cancelbye_'+c+'_'+ri);
+      if(bbtn)bbtn.addEventListener('click',function(){cancelByeForRound(c,ri);});
+    })(rr,cls);
   }
 }
 
@@ -11272,7 +11423,7 @@ var HELP_TEXTS={
       '「選択した参加者で1局目を追加作成」：来た人をチェックして組みます。奇数で待っている1人＋新たに来た1人を組むときに便利です。',
       '「未手合いをまとめて1局目作成」：いま未割当の全員を受付順（番号順）に隣どうし2人ずつ一気に組みます。受付が一段落したときに便利です。',
       '待機（leftover）：今回は対局に入らず、次の作成対象として残る人です。',
-      '参加人数が奇数のときは、1人が待機になります（不戦勝にはなりません）。次の参加者が来たら組めます。',
+      '参加人数が奇数のときは、1人が抜け番（待機）になります。回戦を確定した時点で抜け番が1人だけなら、その人は不戦勝（1勝）になります。確定の前に次の参加者が来たら組めます。',
       '勝敗を入力済みの対局は、組み合わせを不用意に再生成しないでください（入力済みの結果が失われることがあります）。'
     ]
   },
@@ -11721,6 +11872,16 @@ function calcFinal(cls){
         played[match.p2]++;
       }
     }
+  }
+  // BYE-WIN-001: 不戦勝は勝ち数に 1 を足す。played にも足す（負け数＝played−A を正しく保つため。
+  //   played は「勝敗の付いた回戦の数」＝対局＋不戦勝）。相手がいないので opponents には何も足さない
+  //   ＝本人の B・C には効かない。B・C の計算より前に足すので、ほかの人から見た「相手の勝ち数」には含まれる。
+  var byeCounts=getByeCounts(cls);
+  for(var bid in byeCounts){
+    if(!Object.prototype.hasOwnProperty.call(byeCounts,bid))continue;
+    if(!Object.prototype.hasOwnProperty.call(wins,bid))continue;
+    wins[bid]+=byeCounts[bid];
+    played[bid]+=byeCounts[bid];
   }
   var res=[];
   for(var i=0;i<players.length;i++){
@@ -13516,7 +13677,8 @@ function _buildResultsRoundCellCore(cls, playerId, roundIdx, wins){
   if(!round)return null;
   var match=null;
   for(var m=0;m<round.length;m++){if(round[m].p1===playerId||round[m].p2===playerId){match=round[m];break;}}
-  if(!match)return null;
+  // BYE-WIN-001: その回戦に対局が無く、不戦勝が記録されていれば {bye:true} を返す（ラッパー側が「□ 不戦勝」を出す）。
+  if(!match)return (getByeRounds(cls)[roundIdx]===playerId)?{bye:true}:null;
   var oppId=match.p1===playerId?match.p2:match.p1;
   var oppWins=wins[oppId]||0;
   var won=match.winner===playerId;
@@ -13536,6 +13698,12 @@ function buildResultsRoundCellMobileHtml(cls, playerId, roundIdx, wins){
   // RESULT-CARD-6R-001 (#769): 両セルに min-width:0;overflow:hidden を統一（未対局セルは従来どちらも無し＝
   //   ruby の min-content が行を押し広げる一因）。flex:1 は grid 下で無効だが差分最小のため残置。
   if(!core)return '<div style="background:#f8f8f8;border:1px solid #eee;border-radius:6px;padding:4px 2px;font-size:15px;text-align:center;flex:1;min-width:0;overflow:hidden;color:#ccc"><div style="font-size:15px">'+(roundIdx+1)+'回戦</div><div>-</div></div>';
+  // BYE-WIN-001: 不戦勝の回戦は「□」と「不戦勝」（相手なし）。枠は対局済みのセルと同じ。
+  if(core.bye)return '<div style="background:#fff;border:1px solid #ddd;border-radius:6px;padding:4px 2px;font-size:15px;text-align:center;flex:1;min-width:0;overflow:hidden">'
+    +'<div style="color:#888;font-size:15px;margin-bottom:2px">'+(roundIdx+1)+'回戦</div>'
+    +'<div class="bye-mark" style="font-size:16px;line-height:1">□</div>'
+    +'<div class="bye-label" style="margin-top:2px">不戦勝</div>'
+    +'</div>';
   var markColor=core.won?'#27500A':'#A32D2D';
   return '<div style="background:#fff;border:1px solid #ddd;border-radius:6px;padding:4px 2px;font-size:15px;text-align:center;flex:1;min-width:0;overflow:hidden">'
     +'<div style="color:#888;font-size:15px;margin-bottom:2px">'+(roundIdx+1)+'回戦</div>'
@@ -13548,6 +13716,7 @@ function buildResultsRoundCellMobileHtml(cls, playerId, roundIdx, wins){
 function buildResultsRoundCellDesktopHtml(cls, playerId, roundIdx, wins){
   var core=_buildResultsRoundCellCore(cls, playerId, roundIdx, wins);
   if(!core)return '<td style="color:#ccc">-</td>';
+  if(core.bye)return '<td><span class="bye-mark">□</span><br><small class="bye-label">不戦勝</small></td>';   // BYE-WIN-001
   var markColor=core.won?'#27500A':'#222';
   // FONT-FLOOR-001: <small> は font-size 未指定だとブラウザ既定の smaller（実測 12.5px）になる。
   //   同じ表の B/C 見出しの <small> と同様に実寸を明示して床 15px を満たす（値の追加のみ）。
@@ -14007,6 +14176,10 @@ function buildBackupAnonymous(s){
         });
       }
     }
+    // BYE-WIN-001: 不戦勝は勝ち数に含める（画面の「勝」と同じ数え方）。games は実際に対局した数のまま
+    //   ＝不戦勝のある人は wins が games を上回ることがある。matches には載せない（相手がいないため）。
+    var anonByes=byeCountsIn(s,cls);
+    for(var ab in anonByes){if(Object.prototype.hasOwnProperty.call(anonByes,ab))wins[ab]=(wins[ab]||0)+anonByes[ab];}
     for(var ei=0;ei<players.length;ei++){
       var p=players[ei];
       if(!p||!p.id)continue;
@@ -14506,12 +14679,16 @@ function buildPrintResultsHtml(){
     wplayers.forEach(function(p){w[p.id]=0;});
     var wresults=(state.results&&state.results[wid])||[];
     wresults.forEach(function(r){r.forEach(function(m){if(m.winner)w[m.winner]=(w[m.winner]||0)+1;});});
+    // BYE-WIN-001: 相手名の横に出す勝ち数にも不戦勝を含める（順位表の「勝」と同じ数え方）。
+    var wbyes=getByeCounts(wid);
+    for(var wb in wbyes){if(Object.prototype.hasOwnProperty.call(wbyes,wb)&&Object.prototype.hasOwnProperty.call(w,wb))w[wb]+=wbyes[wb];}
     winsByClass[wid]=w;
   }
 
   function buildTable(cls,wins){
     var finals=calcFinal(cls);
     if(finals.length===0)return '';
+    var printByes=getByeRounds(cls);   // BYE-WIN-001: 回戦ごとの不戦勝（id か null）
     // class 表示名: state.classes の name を優先（Aクラス / Bクラス / Cクラス 等）
     var className=cls+'クラス';
     for(var i=0;i<classes.length;i++){
@@ -14545,6 +14722,8 @@ function buildPrintResultsHtml(){
         if(!round){html+='<td style="padding:4px 6px;border:1px solid #ccc;text-align:center;vertical-align:top;color:#ccc">-</td>';continue;}
         var match=null;
         for(var m=0;m<round.length;m++){if(round[m].p1===f.p.id||round[m].p2===f.p.id){match=round[m];break;}}
+        // BYE-WIN-001: 不戦勝の回戦は「□／不戦勝」。この帳票は別ウィンドウに書き出すのでクラスではなくインラインで書く（隣のセルと同じ）。
+        if(!match&&printByes[r]===f.p.id){html+='<td style="padding:4px 6px;border:1px solid #ccc;text-align:center;vertical-align:top;white-space:nowrap"><span style="font-weight:bold;color:#27500A">□</span><br><small style="color:#333">不戦勝</small></td>';continue;}
         if(!match){html+='<td style="padding:4px 6px;border:1px solid #ccc;text-align:center;vertical-align:top;color:#ccc">-</td>';continue;}
         var oppId=match.p1===f.p.id?match.p2:match.p1;
         // RANK-PRINT-001: 印刷/PDF の対戦相手表示も entry_no なしの氏名のみに変更。
@@ -16177,6 +16356,19 @@ function buildPublicLiveSnapshot(src,opts){
     }
     out.state.results[rcls]=orounds;
   }
+  // BYE-WIN-001: 回戦ごとの不戦勝（player id か null）。byeRoundsIn を通した値だけを載せる
+  //   （公開する players に居る id・確定済みの回戦ぶんだけ）。不戦勝が 1 つも無いクラスは載せない
+  //   ＝不戦勝の無い大会の snapshot は従来と同じ形。
+  for(var bcls in out.state.results){
+    if(!Object.prototype.hasOwnProperty.call(out.state.results,bcls))continue;
+    var brounds=byeRoundsIn({players:out.state.players,results:out.state.results,byes:(s.byes&&typeof s.byes==='object')?s.byes:{}},bcls);
+    var bany=false;
+    for(var bi=0;bi<brounds.length;bi++){if(brounds[bi]){bany=true;break;}}
+    if(bany){
+      if(!out.state.byes)out.state.byes={};
+      out.state.byes[bcls]=brounds;
+    }
+  }
 
   // pairings[cls] = 現手合せ配列 [match,...]
   var pairings=(s.pairings&&typeof s.pairings==='object')?s.pairings:{};
@@ -16874,6 +17066,7 @@ function buildScoreboardClassTableHtml(cls,sourceState,focusId,showInProgress){
   //   done のときは pairings が空になる（最終回戦確定後）が、念のため両方で弾く。
   var livePairings=(state.pairings&&state.pairings[cls])||[];
   var liveRound=(showInProgress===true&&!done&&livePairings.length>0&&resultsArr.length<rounds)?resultsArr.length:-1;
+  var sbByes=getByeRounds(cls);   // BYE-WIN-001: 回戦ごとの不戦勝（id か null）
   var html='<div class="sb-class">';
   html+='<div class="sb-class-h">'+escapeHtml(sbClassDisplayName(cls))+'　<span style="font-weight:400;color:#888;font-size:12px">'+(done?'最終結果':'途中経過')+'</span></div>';
   html+='<div class="sb-scroll"><table class="sb-table"><thead><tr>';
@@ -16896,6 +17089,8 @@ function buildScoreboardClassTableHtml(cls,sourceState,focusId,showInProgress){
       var isLive=(rr===liveRound);
       var round=isLive?livePairings:resultsArr[rr];
       var cell='<span class="sb-mark sb-mark-none">－</span>';
+      // BYE-WIN-001: 確定済みの回戦で不戦勝なら「□ 不戦」。対局があれば下で上書きされる（不戦勝は対局の無い人にしか付かない）。
+      if(!isLive&&sbByes[rr]===f.p.id)cell='<span class="sb-mark sb-mark-bye">□</span><span class="sb-opp">不戦勝</span>';
       if(round){
         var match=null;
         for(var m=0;m<round.length;m++){if(round[m]&&(round[m].p1===f.p.id||round[m].p2===f.p.id)){match=round[m];break;}}
@@ -16957,7 +17152,10 @@ function sbFindCurrentMatch(cls,id){
 function sbOpponentsByRound(cls,id){
   var out=[];
   var rs=(state.results&&state.results[cls])||[];
+  var byes=getByeRounds(cls);   // BYE-WIN-001
   for(var r=0;r<rs.length;r++){
+    // BYE-WIN-001: 不戦勝の回戦は {bye:true}（相手なし）。不戦勝は対局の無い人にしか付かないので下の走査とは重ならない。
+    if(byes[r]===id){out.push({round:r+1,won:true,oppId:null,bye:true});continue;}
     var round=Array.isArray(rs[r])?rs[r]:[];
     for(var m=0;m<round.length;m++){
       var mt=round[m];
@@ -17069,6 +17267,8 @@ function buildScoreboardPlayerViewHtml(cls,focusId){
   }else{
     for(var h=0;h<hist.length;h++){
       var e=hist[h];
+      // BYE-WIN-001: 不戦勝の行（相手・番号は出さない）。
+      if(e.bye){html+='<div class="sb-hrow"><span class="sb-hrow-r">'+e.round+'回戦</span><span class="sb-mark sb-mark-bye">□</span><span>不戦勝</span></div>';continue;}
       var mk=(e.won===null)?'<span class="sb-mark sb-mark-none">－</span>':(e.won?'<span class="sb-mark sb-mark-win">○</span>':'<span class="sb-mark sb-mark-lose">×</span>');
       html+='<div class="sb-hrow"><span class="sb-hrow-r">'+e.round+'回戦</span>'+mk
         +'<span>'+playerNameRubyHtml(getName(e.oppId,cls),yomiOf(e.oppId,cls))+'</span>'
