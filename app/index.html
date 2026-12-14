@@ -84,6 +84,14 @@
     .org-name-edit { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:4px; }
     .org-name-edit input { margin:0; padding:6px 8px; font-size:14px; width:100%; box-sizing:border-box; }
     .org-name-edit button { margin-top:0; padding:6px 10px; font-size:13px; }
+    /* ORG-ROLE-EDIT-001: 役割の編集。役割の列は狭いので、編集欄は行の直下に 1 行（colspan）で出す。 */
+    .org-role-cell { cursor:pointer; }
+    .org-role-cell.org-role-locked { cursor:default; }
+    .org-role-edit-row td { background:#f4f6f9; padding:10px 8px; }
+    .org-role-edit { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    .org-role-edit label { margin:0; font-size:14px; font-weight:600; }
+    .org-role-edit select { width:auto; max-width:100%; height:40px; padding:6px 8px; font-size:16px; margin:0; }
+    .org-role-edit button { margin-top:0; height:40px; padding:0 14px; font-size:14px; }
     .org-toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:#E6F1FB; border:1px solid #B5D4F4; border-radius:8px; padding:8px 10px; margin:10px 0; font-size:13px; color:#0C447C; }
     .org-sel { font-weight:600; }
     .org-tb-btn { margin-top:0; padding:6px 12px; font-size:13px; background:#fff; }
@@ -189,7 +197,7 @@
   <!-- Supabase JS（UMD・global `supabase` を生やす）。publishable key + URL のみ使用。 -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.108.2/dist/umd/supabase.js" integrity="sha384-nD3dwv4+ZqdYnmZKe/249ImlV04om7xTCcsoSeQYI+RO+XlKPoqAWaJR1M5SJH9p" crossorigin="anonymous"></script>
   <!-- cache-bust: app/auth.js 変更時に ?v=N をバンプ（app/ は cache-bust が無く旧 JS を握る問題の対策・#343）-->
-  <script src="auth.js?v=45"></script>
+  <script src="auth.js?v=46"></script>
   <script>
     document.addEventListener('DOMContentLoaded', function () {
       try { window.ShogiAuth.boot(); }
