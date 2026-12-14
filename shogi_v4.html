@@ -10144,6 +10144,9 @@ function findOneStepImprovement(cls){
         var clf=classifyChangePairingCandidate(cls,idx,cid,role);
         if(!clf||clf.status!=='ok')continue;
         var otherIdx=findPairContainingPlayer(cls,cid,idx);
+        // BYE-ROTATION-FIRST-001: 待機の人と替える手は、外れる人が新しい抜け番（不戦勝）になる。
+        //   外れる人のほうが不戦勝の回数が多いなら勧めない（同じ人に2回目を付ける提案をしない）。
+        if(otherIdx<0&&(byeCounts[current]||0)>(byeCounts[cid]||0))continue;
         var next=applyOneStepMove(pairings,idx,role,cid,otherIdx);
         var q=evaluatePairingQuality(next,results,players,byeCounts);
         var key=qualityKey(q);
@@ -10299,14 +10302,25 @@ function generatePairing(cls){
       if(wa!==wb)return wa-wb;                 // 勝ち数が少ない選手を先に待機（従来意図）
       return a-b;                              // 同値は sorted の既存シャッフル順（実質ランダム）
     });
+    // BYE-ROTATION-FIRST-001: 抜け番は不戦勝（1勝）になるので、「同じ人に2回付けない」を再戦回避より優先する
+    //   （スイス式の一般的な優先順位）。待機回数（sitOut）の少ない層から順に、その層の中だけで
+    //   ①再戦なし → ②再戦あり を試す。再戦ありは必ず成立するので、実際には最少の層から必ず選ばれる。
+    //   旧: 全候補で①を先に試したため、再戦を避けられる人が2回続けて抜け番になることがあった。
     var paired272=false;
-    for(var pw1=0;pw1<waiterOrder272.length;pw1++){          // pass1: 再戦なしで完全成立する待機を優先
-      if(tryPairing272(waiterOrder272[pw1],false)){paired272=true;break;}
-    }
-    if(!paired272){                                          // pass2: 再戦許容で同順フォールバック
-      for(var pw2=0;pw2<waiterOrder272.length;pw2++){
-        if(tryPairing272(waiterOrder272[pw2],true)){paired272=true;break;}
+    var tierStart272=0;
+    while(!paired272&&tierStart272<waiterOrder272.length){
+      var tierSit272=sitOutCount[sorted[waiterOrder272[tierStart272]].id]||0;
+      var tierEnd272=tierStart272;
+      while(tierEnd272<waiterOrder272.length&&(sitOutCount[sorted[waiterOrder272[tierEnd272]].id]||0)===tierSit272)tierEnd272++;
+      for(var pw1=tierStart272;pw1<tierEnd272;pw1++){          // ①この層で、再戦なしで完全成立する待機を優先
+        if(tryPairing272(waiterOrder272[pw1],false)){paired272=true;break;}
       }
+      if(!paired272){                                          // ②この層で、再戦を許して成立させる
+        for(var pw2=tierStart272;pw2<tierEnd272;pw2++){
+          if(tryPairing272(waiterOrder272[pw2],true)){paired272=true;break;}
+        }
+      }
+      tierStart272=tierEnd272;
     }
   }
 
