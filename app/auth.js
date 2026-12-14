@@ -392,7 +392,13 @@
       return Promise.resolve({ ok: false, message: '最後のオーナー/管理者の役割は下げられません。先に別の人を管理者にしてください。' });
     }
     return client.from('organizers').update({ role: role }).eq('id', id).then(function (res) {
-      if (res && res.error) return { ok: false, message: '役割を変更できませんでした（権限の可能性）: ' + res.error.message };
+      if (res && res.error) {
+        // STYLE-GUIDE §4.3: 生のエラー文字列は画面に出さない（詳細は console.warn）・次の行動を1つ添える。
+        if (global.console && global.console.warn) {
+          global.console.warn('[auth] 役割の変更に失敗しました id=' + id + ' role=' + role + ' message=' + ((res.error && res.error.message) || '(空)'));
+        }
+        return { ok: false, message: '役割を変更できませんでした。通信の状態を確かめて、もう一度「保存」を押してください。' };
+      }
       return { ok: true, message: who + ' の役割を「' + ROLE_LABEL[role] + '」に変更しました。' };
     });
   }
