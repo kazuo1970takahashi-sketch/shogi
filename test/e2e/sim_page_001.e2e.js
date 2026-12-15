@@ -7,6 +7,8 @@
 //     P3 終わったあと、このブラウザの保存データがテスト前と完全に同じ（ログイン情報 sb- も含めて）
 //     P4 途中でページを閉じても、開き直すと「テスト前のデータに戻す」が出て、押すと完全に戻る
 //     P5 ステージング以外のホスト名では実行できない
+//     P7 途中で終わった控えが残ったまま再実行し、実行中に「テスト前のデータに戻す」を押しても元のデータを失わない
+//     P8 クラウドの確認ができなかったとき（設定なし）は「違反なし」と表示しない
 //   保証しないこと: Safari・実機での動き（それを確かめるのがこのページの役目）／本物のクラウドへの送信。
 //   アプリ本体と同じ場所から配る必要があるので、テストの中で小さな配信サーバーを立てる（127.0.0.1 のみ）。
 const path = require('path');
@@ -80,6 +82,28 @@ function serve() {
   const mid = await dump();
   await pg.goto(base + '/sim/index.html');
   ok(mid !== before && await pg.isVisible('#resume'), 'P4a 途中で閉じると保存データはテスト中のもの → 開き直すと「テスト前のデータに戻す」が出る');
+  // P7 控えが残ったまま再実行 → 実行中に「戻す」を押す（押せないはず。無理に呼んでも効かない）→ 終わると元どおり
+  await pg.selectOption('#selCount', '10');
+  await pg.click('#btnStart');
+  await pg.waitForFunction(() => /実行中… [3-9] \//.test(document.getElementById('summary').innerText), null, { timeout: 60000 });
+  const midRun = await pg.evaluate(() => { const b = document.getElementById('btnRestore'); const d = b.disabled; b.disabled = false; b.click(); return { disabled: d, backup: localStorage.getItem('simpage_backup_v1') != null }; });
+  ok(midRun.disabled === true && midRun.backup === true, 'P7a 実行中は「テスト前のデータに戻す」を押せず、無理に押しても控えは消えない');
+  await pg.waitForFunction(() => !document.getElementById('btnStart').disabled && /結果:/.test(document.getElementById('log').innerText), null, { timeout: 150000 });
+  ok((await dump()) === before && !(await pg.isVisible('#resume')), 'P7b 控えが残ったまま再実行しても、終わるとテスト前のデータに完全に戻る');
+
+  // P8 クラウドの確認ができないとき（このテスト用サーバーにはクラウド設定が無い）は「違反なし」と出さない
+  await pg.check('#chkCloud');
+  await pg.click('#btnStart');
+  await pg.waitForFunction(() => !document.getElementById('btnStart').disabled && /結果:/.test(document.getElementById('log').innerText), null, { timeout: 150000 });
+  const sum8 = await pg.evaluate(() => ({ t: document.getElementById('summary').innerText, ng: !!document.querySelector('#summary .ng'), log: document.getElementById('log').innerText }));
+  ok(/クラウドの確認ができていません/.test(sum8.t) && !/結果: 違反なし/.test(sum8.t) && sum8.ng && !/結果: 違反なし/.test(sum8.log), 'P8 クラウドの確認ができなかったら「違反なし」と出さず赤で知らせる（' + sum8.t.replace(/\s+/g, ' ') + '）');
+  ok((await dump()) === before, 'P8b そのあとも保存データはテスト前と同じ');
+
+  // P4b 途中で閉じた控えから戻す
+  await pg.selectOption('#selCount', '40');
+  await pg.click('#btnStart');
+  await pg.waitForFunction(() => /実行中… [3-9] \//.test(document.getElementById('summary').innerText), null, { timeout: 60000 });
+  await pg.goto(base + '/sim/index.html');
   await pg.click('#btnRestore');
   ok((await dump()) === before && !(await pg.isVisible('#resume')), 'P4b 「テスト前のデータに戻す」で完全に元どおりになり、表示が消える');
 

@@ -133,7 +133,12 @@
     return { w: w, res: res, V: V };
   }
 
+  // 実行中かどうか。実行中に「テスト前のデータに戻す」を通すと、控えが先に消えて、
+  // 続きのテストが戻したデータを空にしてしまう（＝元のデータを失う）。実行中は戻す操作を受け付けない。
+  var running = false;
   async function main() {
+    if (running) return;
+    running = true; document.getElementById('btnRestore').disabled = true;
     var n = Number(document.getElementById('selCount').value), wantCloud = document.getElementById('chkCloud').checked;
     document.getElementById('btnStart').disabled = true; document.getElementById('btnCopy').disabled = true;
     lines = []; logEl.textContent = '';
@@ -179,17 +184,22 @@
         if (Vs.length) { bad++; split.bad++; log('✗ 分担 seed ' + s2 + '（A' + base.nA + ' と B' + base.nB + '）: 違反 ' + Vs.length + ' 件', 'ng'); Vs.slice(0, 6).forEach(function (m) { log('    ' + m); }); }
       }
       // 本物のクラウド（ステージング）へ 1 大会送って読み戻す
-      var cloud = null;
+      // cloudBad = 食い違い（違反）。cloudIncomplete = 確認そのものができなかった（未ログイン・設定なし・途中で止まった など）。
+      // どちらも「違反なし」とは表示しない。
+      var cloud = null, cloudIncomplete = false;
       if (wantCloud) {
         sumEl.textContent = '実行中… ステージング用クラウドへ送信';
         var csc = { seed: 9001, nA: 5, nB: 4, rounds: 3, roster: 1, events: [], winSeed: 9001 * 104729 + 7 };
         var cr = await runOne(csc, 9001);
         cr.V.forEach(function (m) { log('    クラウド用の大会: ' + m, 'ng'); });
+        if (cr.V.length) bad++;
+        if (!cr.res) cloudIncomplete = true;
         if (cr.res) {
           try { cloud = await inApp(cr.w, Core.realCloudInPage); }
           catch (e) { cloud = { ok: false, step: '止まった: ' + String(e && e.message).slice(0, 160), V: [] }; }
           (cloud.V || []).forEach(function (m) { log('    ' + m, 'ng'); });
           if (cloud.V && cloud.V.length) bad++;
+          else if (!cloud.ok) cloudIncomplete = true;
         }
       }
       var sec = ((Date.now() - t0) / 1000).toFixed(1);
@@ -197,12 +207,14 @@
       log('出来事: 棄権 ' + total.withdraw + '・途中参加 ' + total.join + '・結果の修正 ' + total.edit + '・相手変更 ' + total.swap + '・再生成 ' + (total.regen + total.regenOnly) + '・不戦勝の取り消し ' + total.cancelbye + '・復帰 ' + total.ret);
       log('削除 ' + total.removed + '（止めた ' + total.removeBlocked + '）・クラス移動 ' + total.moved + '（止めた ' + total.moveBlocked + '）・リセット ' + (total.resetUndo + total.resetRestart + total.resetClass + total.resetAll) + '・クラス追加 ' + total.classAdd + '・ゲスト大会 ' + total.guest + '・バックアップ ' + total.backup);
       log('2 台で分担: ' + split.runs + ' 回（違反 ' + split.bad + '）' + (split.oneClass ? '・参考: 星取表に片方の級しか残らない ' + split.oneClass + ' 回（既知）' : ''));
-      if (wantCloud) log('ステージング用クラウド: ' + (cloud ? (cloud.ok ? '○ ' : '△ ') + cloud.step + (cloud.count ? '（' + cloud.count + ' 人・' + cloud.tid + '）' : '') : '実行できず'), cloud && cloud.ok ? 'ok' : 'ng');
+      if (wantCloud) log('ステージング用クラウド: ' + (cloud ? (cloud.ok ? '○ ' : '△ ') + cloud.step + (cloud.count ? '（' + cloud.count + ' 人・' + cloud.tid + '）' : '') : '実行できず（クラウド用の大会を最後まで回せなかった）'), cloud && cloud.ok ? 'ok' : 'ng');
       var vac = total.roundsDone < n * 3 || total.tables < n * 3;
       if (vac) { bad++; log('✗ 回した量が少なすぎる（検査が空回りしている疑い）', 'ng'); }
-      var verdict = bad ? '違反あり（' + bad + ' 件）' : '違反なし';
-      sumEl.innerHTML = ''; var sp = document.createElement('span'); sp.className = bad ? 'ng' : 'ok'; sp.textContent = '結果: ' + verdict + '（' + n + ' 大会・' + sec + ' 秒）'; sumEl.appendChild(sp);
-      log('結果: ' + verdict + (failed.length ? '・再現する seed: ' + failed.slice(0, 8).join(',') : ''), bad ? 'ng' : 'ok');
+      var verdict = bad ? '違反あり（' + bad + ' 件）' : (cloudIncomplete ? 'クラウドの確認ができていません（ほかは違反なし）' : '違反なし');
+      if (bad && cloudIncomplete) verdict += '・クラウドの確認もできていません';
+      var red = bad || cloudIncomplete;
+      sumEl.innerHTML = ''; var sp = document.createElement('span'); sp.className = red ? 'ng' : 'ok'; sp.textContent = '結果: ' + verdict + '（' + n + ' 大会・' + sec + ' 秒）'; sumEl.appendChild(sp);
+      log('結果: ' + verdict + (failed.length ? '・再現する seed: ' + failed.slice(0, 8).join(',') : ''), red ? 'ng' : 'ok');
     } catch (e) {
       log('テストが途中で止まりました: ' + String(e && (e.stack || e.message)).slice(0, 400), 'ng');
       sumEl.textContent = 'テストが途中で止まりました。下の記録を「結果をコピー」で送ってください。';
@@ -210,6 +222,7 @@
       frame.src = 'about:blank';
       var okR = false; try { okR = restoreStorage(); } catch (e2) { okR = false; }
       log(okR ? 'テスト前のデータに戻しました。' : '⚠ テスト前のデータに戻せませんでした。このページを開き直して「テスト前のデータに戻す」を押してください。', okR ? 'ok' : 'ng');
+      running = false; document.getElementById('btnRestore').disabled = false;
       document.getElementById('btnStart').disabled = false; document.getElementById('btnCopy').disabled = false;
       checkResume();
     }
@@ -217,6 +230,7 @@
 
   function checkResume() { document.getElementById('resume').hidden = localStorage.getItem(BACKUP_KEY) == null; }
   document.getElementById('btnRestore').addEventListener('click', function () {
+    if (running) return;
     var ok = false; try { ok = restoreStorage(); } catch (e) { ok = false; }
     log(ok ? 'テスト前のデータに戻しました。' : '⚠ 戻せませんでした。', ok ? 'ok' : 'ng'); checkResume();
   });
