@@ -21,7 +21,7 @@ const path = require('path');
 const { loadApp, readHtml } = require(path.join(__dirname, 'lib', 'app_harness.js'));
 
 const TARGET = process.argv[2] || 'shogi_v4.html';
-const EXPECTED_CHECKS = 92;
+const EXPECTED_CHECKS = 93;
 const RAW = readHtml(TARGET);
 
 let pass = 0, fail = 0;
@@ -287,6 +287,7 @@ const st = (app) => app.state;
   const oc = appo.calls('evaluatePairingQuality');
   const ocArg = function (c) { return JSON.stringify(c.args ? c.args[3] : c[3]); };
   assert(oc.length >= 1 && oc.every(function (c) { return ocArg(c) === '{"a5":1}'; }), 'D8c 「1 手で良くなる」の探索は、基準・候補のすべての評価に不戦勝の回数を渡している（' + oc.length + ' 回）');
+  assert(/<div class="bye-line"><span class="bye-line-head">抜け番<\/span><span class="bye-line-name">[^<]*架空a5/.test(past), 'D5c 不戦勝の行は先頭に「抜け番」の札が付く（対局の行と見分けるため・BYE-LINE-LABEL-001）');
   assert(/class="btn-danger" id="cancelbye_A_0"/.test(past), 'D5b 「不戦勝を取り消す」は危険色のボタン（btn-danger・STYLE-GUIDE §2.1）');
   // 暫定成績: 不戦勝 1 の a5 は「1勝0敗」（対局数にも不戦勝を足す。足さないと 1勝-1敗 になる＝Codex 2巡目 P1）
   const sg = app.call('buildScoreGridHtml', 'A', s.players.A.slice(), wins, false);
