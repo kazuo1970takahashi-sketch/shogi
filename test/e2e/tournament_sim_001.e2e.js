@@ -8,7 +8,8 @@
 //
 //   何をするか:
 //     seed ごとに「人数（奇数・偶数）・クラス数・回戦数・棄権・途中参加・過去結果の修正・勝敗」と、運営が手で行う操作
-//     （対戦相手の変更・組み合わせの再生成・不戦勝の取り消し・棄権からの復帰）を乱数で決め、
+//     （対戦相手の変更・組み合わせの再生成・不戦勝の取り消し・棄権からの復帰・参加者の削除・クラスの移動・
+//       リセット 3 種と「元に戻す」）を乱数で決め、
 //     実ブラウザの本物のアプリで、受付 → 開始 → 勝敗入力 → 確定 … → 最終結果 まで進める。
 //     進めるたびに、下の「起きてはいけないこと」を、アプリの計算とは別に数え直して照合する。
 //     乱数は seed で固定（アプリ側の Math.random も差し替える）＝ 同じ seed は同じ大会になる（再現できる）。
@@ -26,12 +27,17 @@
 //     I10 クラウドの過去大会の星取表（送ったデータから組み立て）が、この端末の星取表と違う
 //     I11 保存した内容を読み直すと、結果や不戦勝が変わる
 //     I12 再読み込みすると順位表が変わる
-//     I13 回戦を確定できない（確定を押しても進まない）・予期しない警告ダイアログが出る
+//     I13 回戦を確定できない（確定を押しても進まない）・予定にない警告が出る・できるはずの操作ができない
 //     I14 例外（pageerror）が出る
+//     I15 居ない人が結果や組み合わせに残る（対局に関わった人を削除・クラス移動できてしまう）・受付番号が重なる・
+//         同じ会員が 2 か所に登録される
+//   リセットについては: 消えるべきものが消える／残るべきもの（参加者・他のクラス）が残る／「元に戻す」で
+//   リセット前と同じ状態に戻る、を見る。
 //
 //   このテストが保証しないこと:
 //     ・Safari / 実機での表示。Chromium だけで回す。
-//     ・クラスを途中で移す・リセットする・参加者を削除する、などの操作。
+//     ・クラスの追加・削除・改名、回戦数のクラス別設定、ゲスト大会、バックアップの読み込み、2 台での分担入力。
+//     ・不戦勝だけがあって、いまの卓にも過去の対局にも居ない人の移動・削除（めったに起きず、乱数では踏みにくい）。
 //     ・手で対戦相手を替えた回戦の「抜け番の公平」（運営の判断なので I7 は見ない。重複や卓数は見る）。
 //     ・クラウドとの実際の通信（送る内容を組み立てるところまで）。
 //     ・再戦が「避けられたのに出た」かどうか（件数を参考に出すだけ）。
@@ -73,7 +79,7 @@ function makeScenario(seed) {
   //   乱数まかせだと既定の本数の中に 1 つも入らないことがあるので、必ず踏む。
   if (seed >= 1 && seed <= 16) {
     const g = [[5, 0, 4], [5, 0, 4], [5, 0, 5], [5, 5, 4], [5, 0, 6], [7, 0, 4], [5, 3, 4], [3, 0, 4], [5, 0, 4], [7, 5, 5], [5, 0, 5], [9, 0, 6], [5, 7, 4], [5, 0, 6], [7, 0, 6], [5, 5, 5]][seed - 1];
-    return { seed: seed, nA: g[0], nB: g[1], rounds: g[2], events: [], winSeed: seed * 104729 + 7 };
+    return { seed: seed, nA: g[0], nB: g[1], rounds: g[2], events: [], winSeed: seed * 104729 + 7, roster: 0 };
   }
   // 少人数・奇数を厚めにする（抜け番・再戦の衝突は少人数で起きる）
   const sizes = [3, 4, 5, 5, 5, 6, 7, 7, 7, 8, 9, 9, 10, 11, 12, 13, 14, 17, 20, 25, 30];
@@ -94,15 +100,28 @@ function makeScenario(seed) {
     if (r() < 0.15) events.push({ kind: 'regen', cls: c, afterRound: pick(1, rounds - 1) });
     if (n % 2 === 1 && r() < 0.20) events.push({ kind: 'cancelbye', cls: c, afterRound: pick(1, rounds - 1), pickR: r() });
     if (n >= 5 && r() < 0.20) events.push({ kind: 'return', cls: c, afterRound: pick(2, Math.max(2, rounds - 1)), pick: r() });
+    // 参加者の削除（開始前＝-1 / 大会の途中）。途中は「対局に関わった人は消せない」決まりのほうを主に踏む。
+    if (n >= 5 && r() < 0.40) events.push({ kind: 'remove', cls: c, afterRound: r() < 0.3 ? -1 : pick(1, rounds - 1), pick: r() });
+    // クラスの移動（名簿から登録した人だけが対象。2 クラスあるときだけ）
+    if (nB && n >= 5 && r() < 0.50) events.push({ kind: 'move', cls: c, afterRound: r() < 0.35 ? -1 : pick(1, rounds - 1), pick: r() });
+    // クラスのリセット（そのクラスだけ最初からやり直す。「元に戻す」は無い）
+    if (r() < 0.10) events.push({ kind: 'resetclass', cls: c, afterRound: pick(1, rounds - 1) });
   });
-  return { seed: seed, nA: nA, nB: nB, rounds: rounds, events: events, winSeed: seed * 104729 + 7 };
+  // 大会全体のリセット（1 大会に 1 回まで）。progress＝進行だけ消す／all＝全部消す。undo＝「元に戻す」を押す。
+  const rr = r();
+  if (rr < 0.10) events.push({ kind: 'resetprogress', cls: 'A', afterRound: pick(1, rounds - 1), undo: true });
+  else if (rr < 0.17) events.push({ kind: 'resetprogress', cls: 'A', afterRound: pick(1, rounds - 1), undo: false });
+  else if (rr < 0.24) events.push({ kind: 'resetall', cls: 'A', afterRound: pick(1, rounds - 1), undo: true });
+  // 名簿（支部マスタ）から登録する人の割合。クラスの移動は名簿から登録した人にしかできない。
+  const roster = [0, 0.5, 1][Math.floor(r() * 3)];
+  return { seed: seed, nA: nA, nB: nB, rounds: rounds, events: events, winSeed: seed * 104729 + 7, roster: nB ? Math.max(roster, 0.5) : roster };
 }
 
 // ============================================================================ ページ内で 1 大会を回す
 //   引数だけで動く（外の変数を参照しない）。違反は {id, round, cls, msg} の配列で返す。
 async function runInPage(sc) {
   var V = [];              // 違反
-  var stat = { rematch: 0, byes: 0, tables: 0, roundsDone: 0, withdraw: 0, join: 0, regen: 0, edit: 0, swap: 0, regenOnly: 0, cancelbye: 0, ret: 0 };
+  var stat = { rematch: 0, byes: 0, tables: 0, roundsDone: 0, withdraw: 0, join: 0, regen: 0, edit: 0, swap: 0, regenOnly: 0, cancelbye: 0, ret: 0, removed: 0, removeBlocked: 0, moved: 0, moveBlocked: 0, resetUndo: 0, resetRestart: 0, resetClass: 0, resetAll: 0 };
   function viol(id, cls, round, msg) { V.push({ id: id, cls: cls, round: round, msg: msg }); }
   function wait(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
   // 勝敗用の乱数（アプリの Math.random とは別）
@@ -110,16 +129,30 @@ async function runInPage(sc) {
   function wr() { wa |= 0; wa = (wa + 0x6D2B79F5) | 0; var t = Math.imul(wa ^ (wa >>> 15), 1 | wa); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 
   __setAppModalTestResolver(function (t) { return t === 'prompt' ? '' : true; });
+  // アプリが出す警告（alert）は記録する。「止められるはず」の操作で出たものだけ消し込み、残りは I13 の違反にする。
+  var ALERTS = [];
+  window.alert = function (m) { ALERTS.push(String(m)); };
+  function takeAlert(re) { for (var q = 0; q < ALERTS.length; q++) { if (re.test(ALERTS[q])) { ALERTS.splice(q, 1); return true; } } return false; }
   var seq = 0;
-  function reg(cls) {
+  // 登録: 手入力（会員の紐付けなし → 照合用に架空の member_id を付ける）か、名簿（支部マスタ）から。
+  function reg(cls, viaRoster) {
     seq++;
-    document.getElementById('inp-name').value = '架空 ' + cls + seq + '番';
+    var name = '架空 ' + cls + seq + '番', before = state.players[cls].length, p = null;
+    if (viaRoster) {
+      var mid = 'm-roster-' + seq, ms = loadBranchMaster();
+      ms.members.push({ id: mid, name: name, yomi: '', member: 'member', grade: 'ippan', last_class: cls });
+      saveBranchMaster(ms);
+      handlePastParticipantClassAdd(mid, cls);
+      p = state.players[cls][state.players[cls].length - 1];
+      if (state.players[cls].length !== before + 1 || !p || p.member_id !== mid) { viol('I13', cls, -1, '名簿から参加者を登録できなかった（' + seq + ' 人目）'); return null; }
+      return p;
+    }
+    document.getElementById('inp-name').value = name;
     document.getElementById('inp-class').value = cls;
-    var before = state.players[cls].length;
     addPlayer();
     var ps = state.players[cls];
     if (ps.length !== before + 1) { viol('I13', cls, -1, '参加者を登録できなかった（' + seq + ' 人目）'); return null; }
-    ps[ps.length - 1].member_id = 'm-sim-' + cls + '-' + seq;   // クラウドへ送る成績の照合用（架空）
+    if (!ps[ps.length - 1].member_id) ps[ps.length - 1].member_id = 'm-sim-' + cls + '-' + seq;   // クラウドへ送る成績の照合用（架空）
     return ps[ps.length - 1];
   }
   var classes = sc.nB ? ['A', 'B'] : ['A'];
@@ -130,8 +163,8 @@ async function runInPage(sc) {
   if (roundsForClass('A') !== sc.rounds) viol('I13', 'A', -1, '回戦数を ' + sc.rounds + ' に設定できなかった（実際 ' + roundsForClass('A') + '）');
 
   var i;
-  for (i = 0; i < sc.nA; i++) reg('A');
-  for (i = 0; i < sc.nB; i++) reg('B');
+  for (i = 0; i < sc.nA; i++) reg('A', wr() < sc.roster);
+  for (i = 0; i < sc.nB; i++) reg('B', wr() < sc.roster);
   if (typeof todayYmd === 'function' && state.report) state.report.date = todayYmd();
   save();
 
@@ -150,7 +183,7 @@ async function runInPage(sc) {
         if (beat[m.winner]) beat[m.winner].push(loser);
       });
     });
-    var byes = (state.byes && state.byes[cls]) || [];
+    var byes = ((state.byes && state.byes[cls]) || []).slice(0, state.results[cls].length);
     byes.forEach(function (b) { if (b && w[b] != null) { w[b]++; played[b]++; byeN[b]++; } });
     var B = {}, C = {};
     Object.keys(w).forEach(function (id) {
@@ -236,8 +269,14 @@ async function runInPage(sc) {
       if (Number(m[1]) !== ind.w[p.id] || Number(m[2]) !== ind.played[p.id] - ind.w[p.id]) viol('I4', cls, round, label + ': 暫定成績 ' + m[0] + ' ≠ 数え直し ' + ind.w[p.id] + '勝' + (ind.played[p.id] - ind.w[p.id]) + '敗（' + p.name + '）');
     });
     // I8: 不戦勝の記録
-    var byes = (state.byes && state.byes[cls]) || [];
-    if (byes.length > state.results[cls].length) viol('I8', cls, round, label + ': 不戦勝の記録 ' + byes.length + ' 回戦ぶん > 確定済み ' + state.results[cls].length + ' 回戦');
+    var byes = ((state.byes && state.byes[cls]) || []).slice(0, state.results[cls].length);
+    if (getByeRounds(cls).length > state.results[cls].length) viol('I8', cls, round, label + ': 不戦勝の記録 ' + getByeRounds(cls).length + ' 回戦ぶん > 確定済み ' + state.results[cls].length + ' 回戦');
+    // I15: 居ない人が記録に残っていない・番号が重ならない・同じ会員が 2 クラスに居ない
+    var idset = {}; ids.forEach(function (x) { idset[x] = 1; });
+    state.results[cls].forEach(function (rd, ri) { rd.forEach(function (m) { if (!idset[m.p1] || !idset[m.p2]) viol('I15', cls, round, label + ': ' + (ri + 1) + '回戦の結果に、このクラスに居ない人が残っている'); }); });
+    (state.pairings[cls] || []).forEach(function (m) { if (!idset[m.p1] || !idset[m.p2]) viol('I15', cls, round, label + ': いまの組み合わせに、このクラスに居ない人が残っている'); });
+    var nos = {}; state.players[cls].forEach(function (p) { if (p.entry_no != null) { if (nos[p.entry_no]) viol('I15', cls, round, label + ': 受付番号 ' + p.entry_no + ' が重なっている'); nos[p.entry_no] = 1; } });
+    var mids = {}; Object.keys(state.players).forEach(function (c) { state.players[c].forEach(function (p) { if (!p.member_id) return; if (mids[p.member_id]) viol('I15', cls, round, label + ': 同じ会員が 2 か所に登録されている（' + p.name + '）'); mids[p.member_id] = 1; }); });
     byes.forEach(function (b, ri) {
       if (!b) return;
       if (ids.indexOf(b) < 0) viol('I8', cls, round, label + ': 居ない人に不戦勝（' + (ri + 1) + '回戦）');
@@ -263,7 +302,7 @@ async function runInPage(sc) {
     if (!back) viol('I11', cls, round, label + ': 保存した内容を読み直せない');
     else {
       if (JSON.stringify(back.results[cls]) !== JSON.stringify(state.results[cls])) viol('I11', cls, round, label + ': 読み直すと結果が変わる');
-      if (JSON.stringify((back.byes && back.byes[cls]) || []) !== JSON.stringify(byes)) viol('I11', cls, round, label + ': 読み直すと不戦勝の記録が変わる');
+      if (JSON.stringify(((back.byes && back.byes[cls]) || []).slice(0, state.results[cls].length)) !== JSON.stringify(getByeRounds(cls))) viol('I11', cls, round, label + ': 読み直すと不戦勝の記録が変わる');
     }
   }
   // 全タブの文字に負の数が出ていないか（I1）＋ クラウドの星取表（I10）
@@ -283,36 +322,49 @@ async function runInPage(sc) {
     if (/-\d+\s*<\/td>/.test(cloud)) viol('I1', '-', round, label + ': クラウドの星取表に負の数');
   }
 
-  // ---------------------------------------------------------------- 開始
-  for (var ci = 0; ci < classes.length; ci++) {
-    var cls0 = classes[ci], n0 = state.players[cls0].length;
+  // ---------------------------------------------------------------- 開始（偶数は通常の開始・奇数は部分開始＋まとめて1局目作成）
+  async function startClass(cls, label) {
     document.getElementById('tab-tournament').click();
     await wait(20);
-    if (n0 % 2 === 0) {
-      var sb = document.getElementById('startBtnClass_' + cls0);
-      if (!sb) { viol('I13', cls0, 0, '開始ボタンが無い'); continue; }
+    var n = state.players[cls].length;
+    if (n < 2) return false;
+    if (n % 2 === 0) {
+      var sb = document.getElementById('startBtnClass_' + cls);
+      if (!sb) { viol('I13', cls, 0, label + ': 開始ボタンが無い'); return false; }
       sb.click();
     } else {
-      var pb = document.getElementById('startBtnPartial_' + cls0);
-      if (!pb) { viol('I13', cls0, 0, '部分開始ボタンが無い'); continue; }
+      var pb = document.getElementById('startBtnPartial_' + cls);
+      if (!pb) { viol('I13', cls, 0, label + ': 部分開始ボタンが無い'); return false; }
       pb.click(); await wait(40);
-      var ab = document.querySelector('[id^="addAllTablesBtn_' + cls0 + '"]');
-      if (!ab) { viol('I13', cls0, 0, '「まとめて1局目作成」ボタンが無い'); continue; }
+      var ab = document.querySelector('[id^="addAllTablesBtn_' + cls + '"]');
+      if (!ab) { viol('I13', cls, 0, label + ': 「まとめて1局目作成」ボタンが無い'); return false; }
       ab.click();
     }
     await wait(60);
-    if (!isClassStarted(cls0)) { viol('I13', cls0, 0, 'クラスを開始できなかった'); continue; }
-    checkNewPairing(cls0, 1, '開始直後');
+    if (!isClassStarted(cls)) { viol('I13', cls, 0, label + ': クラスを開始できなかった（' + n + ' 人）'); return false; }
+    // 開始のとき、棄権中の人が卓に入ることは無い前提で検査する（居れば I6）
+    checkNewPairing(cls, 1, label);
+    return true;
   }
 
-  // ---------------------------------------------------------------- 回戦を進める
-  var PRE = { swap: 1, regen: 1 };   // 勝敗を入れる前（その回戦の組み合わせが出ている間）に行う操作
-  function eventsFor(cls, afterRound, mid) {
-    return sc.events.filter(function (e) {
-      if (e.cls !== cls || e.afterRound !== afterRound) return false;
-      if (e.kind === 'withdraw') return !!e.mid === !!mid;
-      return PRE[e.kind] ? !!mid : !mid;
+  // ---------------------------------------------------------------- 出来事の振り分け
+  //   afterRound=k は「そのクラスで k 回戦まで確定した時点」。-1 は開始前。PRE は勝敗を入れる前（組み合わせが出ている間）に行う。
+  var PRE = { swap: 1, regen: 1 };
+  function takeEvents(cls, k, pre) {
+    var out = sc.events.filter(function (e) {
+      if (e.done || e.cls !== cls || e.afterRound !== k) return false;
+      if (e.kind === 'withdraw') return !!e.mid === !!pre;
+      return PRE[e.kind] ? !!pre : !pre;
     });
+    out.forEach(function (e) { e.done = true; });
+    return out;
+  }
+  function doWithdraw(cls, e) {
+    var act = active(cls);
+    if (act.length <= 3) return;                       // 3 人以下にはしない（大会が成り立たない）
+    var p = act[Math.floor(e.pick * act.length)];
+    toggleWithdrawn(p.id, cls);
+    if (p.withdrawn) stat.withdraw++; else viol('I13', cls, -1, '棄権にできなかった（' + p.name + '）');
   }
   // 対戦相手を手で替える（本物の画面: 「変更」→ 選び直す →「変更を保存」）
   async function doSwap(cls, e, r) {
@@ -355,44 +407,154 @@ async function runInPage(sc) {
     if (JSON.stringify(savedP) !== JSON.stringify(state.pairings[cls])) viol('I11', cls, r, '対戦相手を替えた内容が保存されていない');
     checkNewPairing(cls, r, '対戦相手を手で替えたあと', true);
   }
-  function doWithdraw(cls, e) {
-    var act = active(cls);
-    if (act.length <= 3) return;                       // 3 人以下にはしない（大会が成り立たない）
-    var p = act[Math.floor(e.pick * act.length)];
-    toggleWithdrawn(p.id, cls);
-    if (p.withdrawn) stat.withdraw++; else viol('I13', cls, -1, '棄権にできなかった（' + p.name + '）');
+  // そのクラスで「対局に関わった」か（アプリの判定を使わず、記録から数える）
+  function involved(cls, id) {
+    var inPair = (state.pairings[cls] || []).some(function (m) { return m.p1 === id || m.p2 === id; });
+    var past = 0;
+    state.results[cls].forEach(function (rd) { rd.forEach(function (m) { if (m.p1 === id || m.p2 === id) past++; }); });
+    ((state.byes && state.byes[cls]) || []).slice(0, state.results[cls].length).forEach(function (b) { if (b === id) past++; });
+    return { inPair: inPair, past: past };
   }
-  for (var r = 1; r <= sc.rounds; r++) {
+  // いまの組み合わせには居ないが、確定済みの回戦に対局や不戦勝がある人（抜け番・棄権した人など）
+  function benched(cls) {
+    return state.players[cls].filter(function (p) { var v = involved(cls, p.id); return !v.inPair && v.past > 0; });
+  }
+  // 参加者の削除
+  async function doRemove(cls, e, r) {
+    var ps = state.players[cls];
+    if (ps.length < 5) return;
+    var pool = benched(cls);
+    var p = (pool.length && e.pick < 0.6) ? pool[Math.floor((e.pick / 0.6) * pool.length)] : ps[Math.floor(e.pick * ps.length)], inv = involved(cls, p.id);
+    var expectBlocked = inv.inPair || (isClassStarted(cls) && inv.past > 0);
+    var n0 = ps.length, a0 = ALERTS.length;
+    removePlayer(p.id, cls); await wait(15);
+    var still = state.players[cls].some(function (x) { return x.id === p.id; });
+    if (expectBlocked) {
+      if (!still) viol('I15', cls, r, '対局に関わった人を削除できてしまった（' + p.name + '）');
+      if (!takeAlert(/削除できません/)) viol('I13', cls, r, '削除を止めたのに理由の表示が無い（' + p.name + '）');
+      stat.removeBlocked++;
+    } else {
+      if (still || state.players[cls].length !== n0 - 1) viol('I13', cls, r, '削除できるはずの人を削除できなかった（' + p.name + '）');
+      else {
+        stat.removed++;
+        var saved = null; try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY)).players[cls]; } catch (eS) { saved = null; }
+        if (!saved || saved.some(function (x) { return x.id === p.id; })) viol('I11', cls, r, '削除した内容が保存されていない');
+      }
+      if (ALERTS.length !== a0) viol('I13', cls, r, '削除できたのに警告が出た');
+    }
+    if (isClassStarted(cls)) checkStandings(cls, r, '参加者の削除を試したあと');
+  }
+  // クラスの移動（名簿の画面で、別のクラスのボタンを押したのと同じ入口）
+  async function doMove(cls, e, r) {
+    var other = cls === 'A' ? 'B' : 'A';
+    if (classes.indexOf(other) < 0) return;
+    var linked = state.players[cls].filter(function (p) { return /^m-roster-/.test(p.member_id || ''); });
+    if (!linked.length || state.players[cls].length < 5) return;
+    var poolM = benched(cls).filter(function (x) { return /^m-roster-/.test(x.member_id || ''); });
+    var p = (poolM.length && e.pick < 0.6) ? poolM[Math.floor((e.pick / 0.6) * poolM.length)] : linked[Math.floor(e.pick * linked.length)], inv = involved(cls, p.id);
+    var expectBlocked = inv.inPair || inv.past > 0;
+    var nOld = state.players[cls].length, nNew = state.players[other].length;
+    handlePastParticipantClassAdd(p.member_id, other); await wait(20);
+    var inOld = state.players[cls].some(function (x) { return x.id === p.id; });
+    var inNew = state.players[other].some(function (x) { return x.id === p.id; });
+    if (expectBlocked) {
+      if (!inOld || inNew) viol('I15', cls, r, '対局に関わった人を別のクラスへ移せてしまった（' + p.name + '）');
+      stat.moveBlocked++;
+    } else {
+      if (inOld || !inNew || state.players[cls].length !== nOld - 1 || state.players[other].length !== nNew + 1) viol('I13', cls, r, '移せるはずの人を別のクラスへ移せなかった（' + p.name + '）');
+      else {
+        stat.moved++;
+        if (p.cls !== other) viol('I15', other, r, '移した人のクラスの記録が古いまま');
+        // 移った先が進行中なら、途中参加と同じ（勝敗が未入力なら組み合わせを再生成）
+        if (isClassStarted(other) && state.results[other].length < roundsForClass(other)) {
+          document.getElementById('tab-tournament').click(); await wait(15);
+          var rb = document.getElementById('repairBtn_' + other);
+          var anyW = (state.pairings[other] || []).some(function (m) { return m.winner; });
+          if (rb && !anyW) { rb.click(); await wait(30); checkNewPairing(other, state.results[other].length + 1, 'クラス移動のあとの再生成'); }
+        }
+      }
+    }
+    [cls, other].forEach(function (c) { if (isClassStarted(c)) checkStandings(c, r, 'クラスの移動を試したあと'); });
+  }
+  // リセットの前後を比べるための写し（不戦勝は「確定済みの回戦ぶん」だけ）
+  //   「元に戻す」は、保存→読み込みと同じ整え直し（normalizeState）を通る。空の項目（例: 市町村が空文字）が
+  //   落ちるのは再読み込みでも同じなので、比べる前の写しも同じ整え直しを通しておく。
+  function pictureOf(st) {
+    var o = { players: st.players, results: st.results, pairings: st.pairings, byes: {}, started: {}, rounds: st.rounds };
+    Object.keys(st.players).forEach(function (c) {
+      o.byes[c] = byeRoundsIn(st, c);
+      o.started[c] = (st.classes || []).some(function (k) { return k && k.id === c && k.started === true; });
+    });
+    return JSON.stringify(o);
+  }
+  function picture() { return pictureOf(normalizeState(JSON.parse(JSON.stringify(state)))); }
+  function allCleared(label, r, keepPlayers, before) {
+    Object.keys(state.players).forEach(function (c) {
+      if ((state.results[c] || []).length || (state.pairings[c] || []).length) viol('I13', c, r, label + ': 結果や組み合わせが残っている');
+      if (isClassStarted(c)) viol('I13', c, r, label + ': クラスが開始済みのまま');
+      if (getByeRounds(c).length) viol('I8', c, r, label + ': 不戦勝の記録が残っている');
+      var w = getWins(c); Object.keys(w).forEach(function (id) { if (w[id]) viol('I2', c, r, label + ': 勝ち数が残っている'); });
+    });
+    if (keepPlayers && JSON.stringify(normalizeState(JSON.parse(JSON.stringify(state))).players) !== JSON.stringify(JSON.parse(before).players)) viol('I13', '-', r, label + ': 参加者一覧が変わった');
+    if (!keepPlayers) Object.keys(state.players).forEach(function (c) { if (state.players[c].length) viol('I13', c, r, label + ': 参加者が残っている'); });
+  }
+  async function doUndo(label, r, before) {
+    var okU = undoLastReset(); await wait(30);
+    if (!okU) { viol('I13', '-', r, label + ': 「元に戻す」が失敗した'); return false; }
+    if (pictureOf(state) !== before) { viol('I11', '-', r, label + ': 「元に戻す」で、リセット前と同じ状態に戻らない'); return false; }
+    var back = null; try { back = normalizeState(JSON.parse(localStorage.getItem(STORAGE_KEY))); } catch (eB) { back = null; }
+    if (!back || JSON.stringify(back.results) !== JSON.stringify(state.results) || JSON.stringify(back.players) !== JSON.stringify(state.players)) viol('I11', '-', r, label + ': 「元に戻す」の結果が保存されていない');
+    classes.forEach(function (c) { if (isClassStarted(c)) checkStandings(c, r, label + '（元に戻したあと）'); });
+    return true;
+  }
+
+  // ---------------------------------------------------------------- 開始前の出来事（削除・クラスの移動）
+  for (var c0 = 0; c0 < classes.length; c0++) {
+    var evs0 = takeEvents(classes[c0], -1, false);
+    for (var e0 = 0; e0 < evs0.length; e0++) {
+      if (evs0[e0].kind === 'remove') await doRemove(classes[c0], evs0[e0], 0);
+      if (evs0[e0].kind === 'move') await doMove(classes[c0], evs0[e0], 0);
+    }
+  }
+  for (var ci = 0; ci < classes.length; ci++) await startClass(classes[ci], '開始直後');
+
+  // ---------------------------------------------------------------- 回戦を進める（全クラスが最終回戦を終えるまで）
+  var guard = 0, GUARD_MAX = sc.rounds * 4 + 12;
+  function allDone() { return classes.every(function (c) { return !isClassStarted(c) ? state.players[c].length < 2 : state.results[c].length >= roundsForClass(c); }); }
+  while (!allDone() && guard++ < GUARD_MAX) {
+    var maxR = 0;
     for (var cj = 0; cj < classes.length; cj++) {
       var cls = classes[cj];
-      if (!isClassStarted(cls) || state.results[cls].length >= roundsForClass(cls)) continue;
-      // 回戦の途中の棄権（未入力の対局に居れば、相手の勝ちにする確認に「はい」）
-      var pre = eventsFor(cls, r - 1, true);
+      if (!isClassStarted(cls)) { if (state.players[cls].length >= 2) await startClass(cls, 'リセットのあとの開始'); if (!isClassStarted(cls)) continue; }
+      if (state.results[cls].length >= roundsForClass(cls)) continue;
+      var k = state.results[cls].length, r = k + 1;
+      if (r > maxR) maxR = r;
+      // ---- 勝敗を入れる前の出来事
+      var pre = takeEvents(cls, k, true);
       for (var pi2 = 0; pi2 < pre.length; pi2++) {
         var pe = pre[pi2];
         if (pe.kind === 'withdraw') doWithdraw(cls, pe);
         if (pe.kind === 'regen') {
+          document.getElementById('tab-tournament').click(); await wait(10);
           var rb0 = document.getElementById('repairBtn_' + cls);
-          if (rb0) { document.getElementById('tab-tournament').click(); rb0 = document.getElementById('repairBtn_' + cls); }
           if (rb0) { rb0.click(); await wait(30); stat.regenOnly++; checkNewPairing(cls, r, '「組み合わせを再生成」のあと'); }
         }
         if (pe.kind === 'swap') { document.getElementById('tab-tournament').click(); await wait(10); await doSwap(cls, pe, r); }
       }
       await wait(10);
-      // 勝敗を入れる
+      // ---- 勝敗を入れる
       var ps = state.pairings[cls];
       for (var mi = 0; mi < ps.length; mi++) {
         if (ps[mi].winner) continue;
         setWinner(cls, mi, wr() < 0.5 ? ps[mi].p1 : ps[mi].p2);
       }
-      // 確定の直前: 抜け番がちょうど 1 人なら不戦勝が付くはず
       var inP = {};
       state.pairings[cls].forEach(function (m) { inP[m.p1] = 1; inP[m.p2] = 1; });
       var left = active(cls).filter(function (p) { return !inP[p.id]; });
       var before = state.results[cls].length;
       submitRound(cls);
       await wait(15);
-      if (state.results[cls].length !== before + 1) { viol('I13', cls, r, '回戦を確定できなかった（卓 ' + ps.length + '・抜け番 ' + left.length + ' 人）'); continue; }
+      if (state.results[cls].length !== before + 1) { viol('I13', cls, r, '回戦を確定できなかった（卓 ' + ps.length + '・抜け番 ' + left.length + ' 人）'); guard = GUARD_MAX; break; }
       stat.roundsDone++;
       var rec = ((state.byes && state.byes[cls]) || [])[before] || null;
       if (left.length === 1 && rec !== left[0].id) viol('I8', cls, r, '抜け番が 1 人（' + left[0].name + '）なのに不戦勝が付いていない');
@@ -402,15 +564,17 @@ async function runInPage(sc) {
       if (state.results[cls].length < roundsForClass(cls)) checkNewPairing(cls, r + 1, (r + 1) + '回戦の組み合わせ');
       else if ((state.pairings[cls] || []).length) viol('I6', cls, r, '最終回戦のあとに組み合わせが残っている');
 
-      // 回戦の合間の出来事
-      var evs = eventsFor(cls, r, false);
-      for (var ei = 0; ei < evs.length; ei++) {
+      // ---- 回戦の合間の出来事
+      var evs = takeEvents(cls, r, false), resetHappened = false;
+      for (var ei = 0; ei < evs.length && !resetHappened; ei++) {
         var e = evs[ei];
         if (state.results[cls].length >= roundsForClass(cls)) break;
         if (e.kind === 'withdraw') { doWithdraw(cls, e); await wait(10); }
+        if (e.kind === 'remove') await doRemove(cls, e, r);
+        if (e.kind === 'move') await doMove(cls, e, r);
         if (e.kind === 'join') {
           document.getElementById('tab-reg').click();
-          var np = reg(cls);
+          var np = reg(cls, wr() < sc.roster);
           if (np) stat.join++;
           document.getElementById('tab-tournament').click(); await wait(20);
           // 途中参加のあとは「組み合わせを再生成」を押す（運営と同じ）。ボタンが出ていなければそのまま進める。
@@ -418,7 +582,7 @@ async function runInPage(sc) {
           if (np && rb) { rb.click(); await wait(30); stat.regen++; checkNewPairing(cls, r + 1, '途中参加のあとの再生成'); }
         }
         if (e.kind === 'cancelbye') {
-          var byesNow = (state.byes && state.byes[cls]) || [], withBye = [];
+          var byesNow = getByeRounds(cls), withBye = [];
           byesNow.forEach(function (b, bi) { if (b) withBye.push(bi); });
           if (withBye.length) {
             var bri = withBye[Math.floor(e.pickR * withBye.length)], who = byesNow[bri], wBefore = getWins(cls)[who] || 0;
@@ -427,8 +591,7 @@ async function runInPage(sc) {
             if (!cb) viol('I13', cls, r, '「不戦勝を取り消す」ボタンが無い（' + (bri + 1) + '回戦）');
             else {
               cb.click(); await wait(20);
-              var byesAfter = (state.byes && state.byes[cls]) || [];
-              if (byesAfter[bri]) viol('I8', cls, r, '不戦勝を取り消したのに記録が残っている');
+              if (getByeRounds(cls)[bri]) viol('I8', cls, r, '不戦勝を取り消したのに記録が残っている');
               else { stat.cancelbye++; if ((getWins(cls)[who] || 0) !== wBefore - 1) viol('I2', cls, r, '不戦勝を取り消したのに勝ち数が 1 減っていない'); }
               checkStandings(cls, r, (bri + 1) + '回戦の不戦勝を取り消したあと');
             }
@@ -437,12 +600,11 @@ async function runInPage(sc) {
         if (e.kind === 'return') {
           var wds = state.players[cls].filter(function (p) { return p.withdrawn; });
           if (wds.length) {
-            var back = wds[Math.floor(e.pick * wds.length)];
-            toggleWithdrawn(back.id, cls); await wait(10);
-            if (back.withdrawn) viol('I13', cls, r, '棄権から復帰できなかった（' + back.name + '）');
+            var backP = wds[Math.floor(e.pick * wds.length)];
+            toggleWithdrawn(backP.id, cls); await wait(10);
+            if (backP.withdrawn) viol('I13', cls, r, '棄権から復帰できなかった（' + backP.name + '）');
             else {
               stat.ret++;
-              // 復帰した人は「次の回戦から」入る。いま出ている組み合わせは作り直さない限りそのまま。
               document.getElementById('tab-tournament').click(); await wait(15);
               var rb2 = document.getElementById('repairBtn_' + cls);
               var anyWinner = (state.pairings[cls] || []).some(function (m) { return m.winner; });
@@ -462,10 +624,34 @@ async function runInPage(sc) {
             checkStandings(cls, r, (ri + 1) + '回戦の結果を直したあと');
           }
         }
+        if (e.kind === 'resetclass') {
+          var other = cls === 'A' ? 'B' : 'A';
+          var otherBefore = JSON.stringify([state.players[other], state.results[other], state.pairings[other], getByeRounds(other), isClassStarted(other)]);
+          var mineBefore = JSON.stringify(state.players[cls]);
+          resetClassForClass(cls); await wait(30);
+          if (state.results[cls].length || state.pairings[cls].length || isClassStarted(cls)) viol('I13', cls, r, 'クラスのリセット: 結果・組み合わせ・開始済みが残っている');
+          if (getByeRounds(cls).length) viol('I8', cls, r, 'クラスのリセット: 不戦勝の記録が残っている');
+          var wz = getWins(cls); Object.keys(wz).forEach(function (id) { if (wz[id]) viol('I2', cls, r, 'クラスのリセット: 勝ち数が残っている（' + getName(id, cls) + '）'); });
+          if (JSON.stringify(state.players[cls]) !== mineBefore) viol('I13', cls, r, 'クラスのリセット: 参加者一覧が変わった');
+          if (JSON.stringify([state.players[other], state.results[other], state.pairings[other], getByeRounds(other), isClassStarted(other)]) !== otherBefore) viol('I13', other, r, 'クラスのリセット: 他のクラスのデータが変わった');
+          stat.resetClass++; resetHappened = true;      // このクラスは次の周で最初から始め直す
+        }
+        if (e.kind === 'resetprogress' || e.kind === 'resetall') {
+          var pic = picture(), lab = e.kind === 'resetall' ? 'すべてリセット' : '進行データのリセット';
+          if (e.kind === 'resetall') resetAll(); else resetTournamentProgressOnly();
+          await wait(40);
+          allCleared(lab, r, e.kind !== 'resetall', pic);
+          if (e.undo) { if (await doUndo(lab, r, pic)) { if (e.kind === 'resetall') stat.resetAll++; else stat.resetUndo++; } else { guard = GUARD_MAX; } }
+          else { stat.resetRestart++; }                 // 元に戻さず、全クラスを最初から始め直す
+          resetHappened = true;
+        }
       }
+      if (resetHappened) break;                         // クラスの並びを最初から見直す
     }
-    checkScreens(r, r + '回戦のあと');
+    checkScreens(maxR, maxR + '回戦のあと');
   }
+  if (guard >= GUARD_MAX && !allDone()) viol('I13', '-', sc.rounds, '大会が最後まで進まなかった（途中で止まった）');
+  ALERTS.forEach(function (m) { viol('I13', '-', -1, '予定にない警告: ' + m.replace(/\s+/g, ' ').slice(0, 100)); });
   // 最後まで回ったか
   classes.forEach(function (c) {
     if (isClassStarted(c) && state.results[c].length !== roundsForClass(c)) viol('I13', c, sc.rounds, '最終回戦まで進まなかった（' + state.results[c].length + '/' + roundsForClass(c) + '）');
@@ -480,7 +666,7 @@ async function runInPage(sc) {
 (async () => {
   const browser = await chromium.launch({ executablePath: EXEC });
   const t0 = Date.now();
-  let bad = 0, total = { rematch: 0, byes: 0, tables: 0, roundsDone: 0, withdraw: 0, join: 0, regen: 0, edit: 0, swap: 0, regenOnly: 0, cancelbye: 0, ret: 0 };
+  let bad = 0, total = { rematch: 0, byes: 0, tables: 0, roundsDone: 0, withdraw: 0, join: 0, regen: 0, edit: 0, swap: 0, regenOnly: 0, cancelbye: 0, ret: 0, removed: 0, removeBlocked: 0, moved: 0, moveBlocked: 0, resetUndo: 0, resetRestart: 0, resetClass: 0, resetAll: 0 };
   const failed = [];
   for (const seed of SEEDS) {
     const sc = makeScenario(seed);
@@ -514,7 +700,7 @@ async function runInPage(sc) {
       if (JSON.stringify(after) !== JSON.stringify(res.finalTable)) V.push({ id: 'I12', cls: '-', round: -1, msg: '再読み込みすると順位表が変わる' });
       Object.keys(total).forEach((k) => { total[k] += res.stat[k]; });
     }
-    const shape = 'A' + sc.nA + (sc.nB ? '+B' + sc.nB : '') + '・' + sc.rounds + '回戦' + (sc.events.length ? '・' + sc.events.map((e) => ({ withdraw: '棄権', join: '途中参加', edit: '結果修正', swap: '相手変更', regen: '再生成', cancelbye: '不戦勝取消', 'return': '復帰' })[e.kind] + '(' + e.cls + e.afterRound + ')').join(' ') : '');
+    const shape = 'A' + sc.nA + (sc.nB ? '+B' + sc.nB : '') + '・' + sc.rounds + '回戦' + (sc.events.length ? '・' + sc.events.map((e) => ({ withdraw: '棄権', join: '途中参加', edit: '結果修正', swap: '相手変更', regen: '再生成', cancelbye: '不戦勝取消', 'return': '復帰', remove: '削除', move: 'クラス移動', resetclass: 'クラスリセット', resetprogress: '進行リセット', resetall: '全リセット' })[e.kind] + '(' + e.cls + e.afterRound + (e.undo === false ? '・やり直し' : '') + ')').join(' ') : '');
     if (V.length) {
       bad++; failed.push(seed);
       console.log('  ✗ seed ' + seed + '（' + shape + '）: 違反 ' + V.length + ' 件');
@@ -531,9 +717,11 @@ async function runInPage(sc) {
   console.log('  回した大会 ' + SEEDS.length + '（seed ' + SEEDS[0] + '〜' + SEEDS[SEEDS.length - 1] + '）・確定した回戦 ' + total.roundsDone + '・卓 ' + total.tables + '・不戦勝 ' + total.byes + '・再戦 ' + total.rematch + '（参考）・' + sec + ' 秒');
   console.log('  途中の出来事: 棄権 ' + total.withdraw + '・途中参加 ' + total.join + '（うち再生成 ' + total.regen + '）・過去の結果の修正 ' + total.edit);
   console.log('  手で行う操作: 対戦相手の変更 ' + total.swap + '・組み合わせの再生成 ' + total.regenOnly + '・不戦勝の取り消し ' + total.cancelbye + '・棄権からの復帰 ' + total.ret);
+  console.log('  削除: できた ' + total.removed + '／止めた ' + total.removeBlocked + '・クラスの移動: できた ' + total.moved + '／止めた ' + total.moveBlocked);
+  console.log('  リセット: 進行→元に戻す ' + total.resetUndo + '・進行→やり直し ' + total.resetRestart + '・クラスだけ ' + total.resetClass + '・すべて→元に戻す ' + total.resetAll);
   // 「何も回っていないのに緑」を防ぐ下限
   let vacuous = false;
-  if (total.roundsDone < SEEDS.length * 3 || total.tables < SEEDS.length * 3 || (SEEDS.length >= 20 && total.byes < 5) || (SEEDS.length >= 40 && (total.withdraw < 2 || total.join < 2 || total.edit < 2 || total.swap < 2 || total.regenOnly < 1 || total.cancelbye < 1))) {
+  if (total.roundsDone < SEEDS.length * 3 || total.tables < SEEDS.length * 3 || (SEEDS.length >= 20 && total.byes < 5) || (SEEDS.length >= 40 && (total.withdraw < 2 || total.join < 2 || total.edit < 2 || total.swap < 2 || total.regenOnly < 1 || total.cancelbye < 1 || total.removeBlocked < 1 || total.moveBlocked < 1 || total.removed + total.moved < 1 || total.resetUndo + total.resetRestart + total.resetClass + total.resetAll < 2))) {
     vacuous = true;
     console.log('  ✗ FAIL: 回した量が少なすぎる（検査が空回りしている疑い）');
   }
