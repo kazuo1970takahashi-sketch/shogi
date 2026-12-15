@@ -12272,6 +12272,87 @@ function mergeCloudMembersIntoMaster(master, cloudMembers, opts){
 //   client は注入（mock 可）。throw せず {ok,...} を返す（当日運営を止めない）。冪等 upsert（onConflict）。
 //   順序: members → players(id 解決) → tournament(id 解決) → entries（tournament_id/player_id を解決）。
 //   失敗は {ok:false, step, message, counts} を返す。supabase-js v2 想定（.upsert(rows,{onConflict}).select()）。
+// CLOUD-SNAPSHOT-MERGE-001: 星取表スナップショットの級単位の合成（純関数・副作用なし）。
+//   mine     = この端末が今から送る snapshot（buildPublicLiveSnapshot の出力）
+//   existing = クラウドに今ある snapshot（無ければ null）
+//   規則:
+//     - この端末に参加者の居る級は、この端末の内容で置き換える（＝従来どおり）。
+//     - この端末に参加者の居ない級で、クラウド側に参加者の居る級は、クラウド側の内容
+//       （級の定義・参加者・確定結果・不戦勝・現手合せ）をそのまま残す。＝もう 1 台が受け持つ級。
+//     - ただし、クラウド側のその級の参加者が 1 人でもこの端末に居る（＝同じ端末で、その級から人を
+//       別の級へ移して空にした）ときは残さない。参加者 id は端末ごとに 'p'+時刻+乱数 で作るので、
+//       id が重なるのは同じ端末（または同じバックアップ）由来のときだけ。
+//     - 残す級には回戦数を必ず明示する（クラウド側の全体回戦数とこの端末の全体回戦数が違っても崩れない）。
+//     - meta.status は合成後の内容で数え直す。meta.title・全体回戦数はこの端末の値。
+//   保証しないこと: 2 台がほぼ同時に送った場合（読んでから書くまでの間に相手が書いた場合）は、
+//     あとから書いた側の内容になる。もう一度送れば揃う。
+//     1 台だけで級の参加者を全員削除して送り直した場合、その級の星取表はクラウドに残る
+//     （成績 entries も消さない作りなので、下段の順位表と同じ扱い）。
+function mergeCloudSnapshotClasses(mine, existing){
+  if(!mine||typeof mine!=='object'||!mine.state||typeof mine.state!=='object')return mine;
+  if(!existing||typeof existing!=='object'||!existing.state||typeof existing.state!=='object')return mine;
+  var ms=mine.state, es=existing.state;
+  var eClasses=Array.isArray(es.classes)?es.classes:[];
+  var ePlayers=(es.players&&typeof es.players==='object')?es.players:{};
+  var mPlayers=(ms.players&&typeof ms.players==='object')?ms.players:{};
+  var myIds={}, k, i, j;
+  for(k in mPlayers){
+    if(!Object.prototype.hasOwnProperty.call(mPlayers,k)||!Array.isArray(mPlayers[k]))continue;
+    for(i=0;i<mPlayers[k].length;i++){ if(mPlayers[k][i]&&typeof mPlayers[k][i].id==='string')myIds[mPlayers[k][i].id]=true; }
+  }
+  var keep=[];
+  for(i=0;i<eClasses.length;i++){
+    var ec=eClasses[i];
+    if(!ec||typeof ec.id!=='string'||!ec.id)continue;
+    var ep=Array.isArray(ePlayers[ec.id])?ePlayers[ec.id]:[];
+    if(!ep.length)continue;
+    if(Array.isArray(mPlayers[ec.id])&&mPlayers[ec.id].length)continue;
+    var overlap=false;
+    for(j=0;j<ep.length;j++){ if(ep[j]&&typeof ep[j].id==='string'&&myIds[ep[j].id]===true){overlap=true;break;} }
+    if(overlap)continue;
+    keep.push(ec);
+  }
+  if(!keep.length)return mine;
+  function clone(v){ return JSON.parse(JSON.stringify(v)); }
+  var out=clone(mine), os=out.state;
+  if(!Array.isArray(os.classes))os.classes=[];
+  if(!os.players||typeof os.players!=='object')os.players={};
+  if(!os.results||typeof os.results!=='object')os.results={};
+  if(!os.pairings||typeof os.pairings!=='object')os.pairings={};
+  var eg=Math.floor(Number(es.rounds)); if(isNaN(eg)||eg<1)eg=4;
+  for(i=0;i<keep.length;i++){
+    var kc=keep[i], cid=kc.id, def={id:cid};
+    if(typeof kc.name==='string'&&kc.name)def.name=kc.name;
+    if(kc.started!==undefined)def.started=!!kc.started;
+    var kr=(kc.rounds!=null)?Math.floor(Number(kc.rounds)):NaN;
+    def.rounds=(!isNaN(kr)&&kr>=1)?kr:eg;
+    var at=-1;
+    for(j=0;j<os.classes.length;j++){ if(os.classes[j]&&os.classes[j].id===cid){at=j;break;} }
+    if(at>=0)os.classes[at]=def; else os.classes.push(def);
+    os.players[cid]=clone(ePlayers[cid]);
+    os.results[cid]=(es.results&&Array.isArray(es.results[cid]))?clone(es.results[cid]):[];
+    os.pairings[cid]=(es.pairings&&Array.isArray(es.pairings[cid]))?clone(es.pairings[cid]):[];
+    if(es.byes&&typeof es.byes==='object'&&Array.isArray(es.byes[cid])){
+      if(!os.byes||typeof os.byes!=='object')os.byes={};
+      os.byes[cid]=clone(es.byes[cid]);
+    }else if(os.byes&&typeof os.byes==='object'&&Object.prototype.hasOwnProperty.call(os.byes,cid)){
+      delete os.byes[cid];
+    }
+  }
+  // meta.status を合成後の内容で数え直す（buildPublicLiveSnapshot と同じ基準）。
+  var anyClass=false, allDone=true;
+  for(i=0;i<os.classes.length;i++){
+    var c2=os.classes[i]; if(!c2||!c2.id)continue;
+    var ps=Array.isArray(os.players[c2.id])?os.players[c2.id]:[];
+    if(!ps.length)continue;
+    anyClass=true;
+    var rr=(c2.rounds!=null)?c2.rounds:os.rounds;
+    if(((os.results[c2.id]||[]).length)<rr){allDone=false;break;}
+  }
+  if(!out.meta||typeof out.meta!=='object')out.meta={};
+  out.meta.status=(anyClass&&allDone)?'final':'in_progress';
+  return out;
+}
 function syncTournamentToCloud(client, master, opts){
   opts=opts||{};
   var clubId=opts.clubId;
@@ -12310,6 +12391,12 @@ function syncTournamentToCloud(client, master, opts){
         //   スナップショットが作れない/送れない場合も送信結果は ok のまま snapshot_ok:false を返すだけ
         //   ＝星取表が付かないだけで entries 送信・現行トーストは成立する（受入基準4）。
         //   snapshotSource はテスト注入用（既定＝global state。buildCloudSyncPayload と同じ typeof ガード）。
+        // CLOUD-SNAPSHOT-MERGE-001: 2 台で級を分担して送ると、あとから送った端末の星取表だけが残っていた
+        //   （tournament_id で 1 行を丸ごと置き換えるため）。送る前にクラウドの今の星取表を読み、
+        //   「この端末に参加者の居ない級」はクラウド側の内容を残して合成してから upsert する
+        //   （合成の規則は mergeCloudSnapshotClasses）。
+        //   ★読めなかったときは書かない（snapshot_ok:false）。読めないまま書くと、もう 1 台の級を消しうるため。
+        //     成績（entries）の送信は成立済みで、星取表は再送信で付く＝従来の fail-soft と同じ扱い。
         function _withSnapshot(result){
           var snap=null;
           try{
@@ -12317,12 +12404,21 @@ function syncTournamentToCloud(client, master, opts){
             if(src&&typeof buildPublicLiveSnapshot==='function')snap=buildPublicLiveSnapshot(src,{display_mode:'full'});
           }catch(eS){ snap=null; }
           if(!snap){ result.snapshot_ok=false; return Promise.resolve(result); }
-          var row={tournament_id:result.tournament_id,club_id:clubId,snapshot:snap,updated_at:new Date().toISOString()};
-          return client.from('tournament_snapshots').upsert(row,{onConflict:'tournament_id'}).then(function(r5){
-            result.snapshot_ok=!(r5&&r5.error);
-            if(r5&&r5.error&&typeof console!=='undefined'&&console.warn)console.warn('[cloud] 星取表スナップショット送信に失敗（結果送信は成立・再送信で付きます）:',(r5.error&&r5.error.message)||'');
-            return result;
-          },function(eU){ result.snapshot_ok=false; if(typeof console!=='undefined'&&console.warn)console.warn('[cloud] 星取表スナップショット送信例外（結果送信は成立・再送信で付きます）:',(eU&&eU.message)||eU); return result; });
+          function _skip(why){ result.snapshot_ok=false; if(typeof console!=='undefined'&&console.warn)console.warn('[cloud] 星取表スナップショットは送らなかった（結果送信は成立・再送信で付きます）:',why); return result; }
+          var _read;
+          try{ _read=fetchCloudSnapshotForTournament(client,result.tournament_id); }catch(eR){ return Promise.resolve(_skip('既存の星取表を読めない')); }
+          return _read.then(function(fr){
+            if(!fr||!fr.ok)return _skip('既存の星取表を読めない');
+            var merged=null;
+            try{ merged=mergeCloudSnapshotClasses(snap,fr.snapshot); }catch(eM){ merged=null; }
+            if(!merged)return _skip('既存の星取表と合成できない');
+            var row={tournament_id:result.tournament_id,club_id:clubId,snapshot:merged,updated_at:new Date().toISOString()};
+            return client.from('tournament_snapshots').upsert(row,{onConflict:'tournament_id'}).then(function(r5){
+              result.snapshot_ok=!(r5&&r5.error);
+              if(r5&&r5.error&&typeof console!=='undefined'&&console.warn)console.warn('[cloud] 星取表スナップショット送信に失敗（結果送信は成立・再送信で付きます）:',(r5.error&&r5.error.message)||'');
+              return result;
+            });
+          }).then(null,function(eU){ result.snapshot_ok=false; if(typeof console!=='undefined'&&console.warn)console.warn('[cloud] 星取表スナップショット送信例外（結果送信は成立・再送信で付きます）:',(eU&&eU.message)||eU); return result; });
         }
         if(!entryRows.length)return _withSnapshot({ok:true,warn:(counts.unresolved>0),counts:counts,tournament_id:tid});
         return client.from('entries').upsert(entryRows,{onConflict:'tournament_id,player_id'}).then(function(r4){

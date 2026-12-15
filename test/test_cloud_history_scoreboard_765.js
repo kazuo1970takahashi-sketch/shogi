@@ -32,7 +32,7 @@ function makeClient(cfg){
   function selectBuilder(table,cols){ var b={_eq:[]};
     b.eq=function(k,v){ this._eq.push([k,v]); return this; };
     b.then=function(res,rej){ calls.push({op:'select',table:table,cols:cols,eq:b._eq});
-      var t=cfg[table]||{}; return Promise.resolve({data:(t.data!==undefined?t.data:null),error:(t.error||null)}).then(res,rej); };
+      var t=cfg[table+':select']||cfg[table]||{}; return Promise.resolve({data:(t.data!==undefined?t.data:null),error:(t.error||null)}).then(res,rej); };
     return b; }
   return { _calls:calls, from:function(table){ return {
     upsert:function(rows,opts){ return upsertBuilder(table,rows,opts); },
@@ -52,7 +52,7 @@ const master={ members:[{id:'m_a1',name:'架空甲',yomi:'かくうこう'},{id:
   var cli=makeClient({ players:{data:[{id:'p1',member_id:'m_a1'},{id:'p2',member_id:'m_a2'}]}, tournaments:{data:[{id:'t-uuid'}]} });
   var r=await env.syncTournamentToCloud(cli,master,{clubId:'club-1'});
   ok(r.ok===true&&r.snapshot_ok===true,'U1 送信成功＋snapshot_ok:true');
-  var sc=cli._calls.filter(function(c){return c.table==='tournament_snapshots';})[0];
+  var sc=cli._calls.filter(function(c){return c.table==='tournament_snapshots'&&c.op==='upsert';})[0];
   ok(!!sc&&sc.op==='upsert'&&sc.onConflict==='tournament_id','U2 tournament_snapshots へ onConflict=tournament_id で冪等 upsert');
   ok(sc&&sc.rows&&sc.rows.tournament_id==='t-uuid'&&sc.rows.club_id==='club-1','U3 行に解決済み tournament_id(uuid)＋club_id');
   var snap=sc&&sc.rows&&sc.rows.snapshot;
@@ -60,16 +60,25 @@ const master={ members:[{id:'m_a1',name:'架空甲',yomi:'かくうこう'},{id:
     'U4 snapshot は buildPublicLiveSnapshot 形（schema_version/回戦別 results 入り）');
   ok(snap&&snap.state.players&&snap.state.players.A[0]&&snap.state.players.A[0].name==='架空甲'&&!('member_id' in snap.state.players.A[0]),
     'U5 display_mode:full＝氏名あり・member_id 等はホワイトリスト外（wire に載らない）');
-  var order=cli._calls.map(function(c){return c.table;}).join(',');
-  ok(order==='members,players,tournaments,entries,tournament_snapshots','U6 snapshot upsert は entries 成立後の末尾工程 (got '+order+')');
+  //   CLOUD-SNAPSHOT-MERGE-001: 既存の星取表を読んでから書く（select → upsert）。
+  var order=cli._calls.map(function(c){return c.op+':'+c.table;}).join(',');
+  ok(order==='upsert:members,upsert:players,upsert:tournaments,upsert:entries,select:tournament_snapshots,upsert:tournament_snapshots','U6 snapshot は entries 成立後の末尾工程で、読んでから書く (got '+order+')');
 
   // snapshot upsert 失敗 → entries 送信は成立（受入基準4・fail-soft）
   env._setState(mkState());
   var cliF=makeClient({ players:{data:[{id:'p1',member_id:'m_a1'},{id:'p2',member_id:'m_a2'}]}, tournaments:{data:[{id:'t-uuid'}]},
-    tournament_snapshots:{error:{message:'boom'}} });
+    'tournament_snapshots:select':{data:[]}, tournament_snapshots:{error:{message:'boom'}} });
   var rF=await env.syncTournamentToCloud(cliF,master,{clubId:'club-1'});
   ok(rF.ok===true&&rF.snapshot_ok===false,'U7 snapshot 失敗でも ok:true（entries 送信成立）＋snapshot_ok:false');
   ok(rF.counts&&rF.counts.entries===2,'U8 snapshot 失敗でも entries counts は成立（トースト文言の素材が保たれる）');
+
+  // CLOUD-SNAPSHOT-MERGE-001: 既存の星取表を読めないときは書かない（もう 1 台の級を消さないため）。送信そのものは成立。
+  env._setState(mkState());
+  var cliR=makeClient({ players:{data:[{id:'p1',member_id:'m_a1'},{id:'p2',member_id:'m_a2'}]}, tournaments:{data:[{id:'t-uuid'}]},
+    'tournament_snapshots:select':{error:{message:'denied'}} });
+  var rR=await env.syncTournamentToCloud(cliR,master,{clubId:'club-1'});
+  ok(rR.ok===true&&rR.snapshot_ok===false&&rR.counts&&rR.counts.entries===2,'U8b 既存の星取表を読めなくても送信は成立（snapshot_ok:false）');
+  ok(cliR._calls.filter(function(c){return c.table==='tournament_snapshots'&&c.op==='upsert';}).length===0,'U8c 既存の星取表を読めないときは星取表を書かない');
 
   // entries 失敗 → snapshot 工程に進まない（従来どおり step:'entries' fail）
   env._setState(mkState());

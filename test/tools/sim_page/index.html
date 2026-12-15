@@ -202,12 +202,31 @@
           else if (!cloud.ok) cloudIncomplete = true;
         }
       }
+      // 本物のクラウドで 2 台分担（A級の端末 → B級の端末 の順に送り、星取表に両方の級が残ることを確かめる）
+      var cloud2 = null;
+      if (wantCloud && cloud && cloud.ok) {
+        sumEl.textContent = '実行中… ステージング用クラウドへ 2 台分担で送信';
+        var prev = null, parts = [{ sc: { seed: 9002, nA: 5, nB: 0, rounds: 3, roster: 1, events: [], winSeed: 9002 * 104729 + 7 }, seed: 9002 }, { sc: { seed: 9003, nA: 0, nB: 4, rounds: 3, roster: 1, events: [], winSeed: 9003 * 104729 + 7 }, seed: 9003 }];
+        for (var pi = 0; pi < parts.length; pi++) {
+          var pr = await runOne(parts[pi].sc, parts[pi].seed);
+          pr.V.forEach(function (m) { log('    クラウド用の大会（' + (pi + 1) + ' 台目）: ' + m, 'ng'); });
+          if (pr.V.length) bad++;
+          if (!pr.res) { cloudIncomplete = true; cloud2 = null; break; }
+          try { cloud2 = await inApp(pr.w, Core.realCloudInPage, pi === 0 ? { partial: true } : { also: { want: prev.want, board: prev.board } }); }
+          catch (e) { cloud2 = { ok: false, step: (pi + 1) + ' 台目で止まった: ' + String(e && e.message).slice(0, 160), V: [] }; }
+          (cloud2.V || []).forEach(function (m) { log('    ' + (pi + 1) + ' 台目: ' + m, 'ng'); });
+          if (cloud2.V && cloud2.V.length) { bad++; break; }
+          if (!cloud2.ok) { cloudIncomplete = true; break; }
+          prev = cloud2;
+        }
+      }
       var sec = ((Date.now() - t0) / 1000).toFixed(1);
       log('回した大会 ' + n + '・確定した回戦 ' + total.roundsDone + '・卓 ' + total.tables + '・不戦勝 ' + total.byes + '・再戦 ' + total.rematch + '（参考）・' + sec + ' 秒');
       log('出来事: 棄権 ' + total.withdraw + '・途中参加 ' + total.join + '・結果の修正 ' + total.edit + '・相手変更 ' + total.swap + '・再生成 ' + (total.regen + total.regenOnly) + '・不戦勝の取り消し ' + total.cancelbye + '・復帰 ' + total.ret);
       log('削除 ' + total.removed + '（止めた ' + total.removeBlocked + '）・クラス移動 ' + total.moved + '（止めた ' + total.moveBlocked + '）・リセット ' + (total.resetUndo + total.resetRestart + total.resetClass + total.resetAll) + '・クラス追加 ' + total.classAdd + '・ゲスト大会 ' + total.guest + '・バックアップ ' + total.backup);
-      log('2 台で分担: ' + split.runs + ' 回（違反 ' + split.bad + '）' + (split.oneClass ? '・参考: 星取表に片方の級しか残らない ' + split.oneClass + ' 回（既知）' : ''));
+      log('2 台で分担: ' + split.runs + ' 回（違反 ' + split.bad + '）' + (split.oneClass ? '・星取表に片方の級しか残らない ' + split.oneClass + ' 回' : ''));
       if (wantCloud) log('ステージング用クラウド: ' + (cloud ? (cloud.ok ? '○ ' : '△ ') + cloud.step + (cloud.count ? '（' + cloud.count + ' 人・' + cloud.tid + '）' : '') : '実行できず（クラウド用の大会を最後まで回せなかった）'), cloud && cloud.ok ? 'ok' : 'ng');
+      if (wantCloud && cloud && cloud.ok) log('ステージング用クラウド（2 台で分担）: ' + (cloud2 ? (cloud2.ok ? '○ ' : '△ ') + cloud2.step + (cloud2.ok ? '（星取表に A級・B級の両方）' : '') : '実行できず'), cloud2 && cloud2.ok ? 'ok' : 'ng');
       var vac = total.roundsDone < n * 3 || total.tables < n * 3;
       if (vac) { bad++; log('✗ 回した量が少なすぎる（検査が空回りしている疑い）', 'ng'); }
       var verdict = bad ? '違反あり（' + bad + ' 件）' : (cloudIncomplete ? 'クラウドの確認ができていません（ほかは違反なし）' : '違反なし');

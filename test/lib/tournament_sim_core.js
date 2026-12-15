@@ -757,6 +757,9 @@ async function splitInPage(a) {
   var client = fake(a.db);
   out.send = await syncTournamentToCloud(client, loadBranchMaster(), { clubId: a.clubId });
   out.final = [];
+  var txt0 = function (h) { return String(h).replace(/<rt>[^<]*<\/rt>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); };
+  // この端末だけで作った星取表（クラウドを通さない）。あとで、クラウドから読み戻した星取表の中に同じものがあるかを比べる。
+  out.localBoard = txt0(buildCloudSnapshotScoreboardHtml(buildPublicLiveSnapshot(state, { display_mode: 'full' })));
   Object.keys(state.players).forEach(function (c) {
     if (!state.players[c].length) return;
     var fin = calcFinal(c), ranks = computeDisplayRanks(fin, c);
@@ -802,7 +805,14 @@ function judgeSplit(d1, d2) {
     want.forEach(function (p) { var n = x[1].split(p.name).length - 1; if (n !== 1) V.push('[S4] 統合レポート（' + x[0] + '）に ' + p.name + ' が ' + n + ' 回出ている'); });
     if (/-\d+\s*[勝敗]|[勝敗]\s*-\d/.test(x[1])) V.push('[S4] 統合レポート（' + x[0] + '）に負の数');
   });
+  // S5 クラウドの星取表に、2 台それぞれの級の星取表がそのまま（1 文字も違わず）入っている（CLOUD-SNAPSHOT-MERGE-001）
   var hasA = d1.final.some(function (p) { return rd.board.indexOf(p.name) >= 0; }), hasB = d2.final.some(function (p) { return rd.board.indexOf(p.name) >= 0; });
+  [d1, d2].forEach(function (d, i) {
+    if (d.send && d.send.snapshot_ok !== true) V.push('[S5] ' + (i + 1) + ' 台目の星取表の送信が成立しなかった');
+    if (!d.localBoard) V.push('[S5] ' + (i + 1) + ' 台目の端末で星取表が作れていない（検査の前提が崩れている）');
+    else if (rd.board.indexOf(d.localBoard) < 0) V.push('[S5] クラウドの星取表に、' + (i + 1) + ' 台目の級の星取表がそのまま入っていない');
+  });
+  want.forEach(function (p) { var n = rd.board.split(p.name).length - 1; if (n < 1) V.push('[S5] クラウドの星取表に ' + p.name + ' が居ない'); });
   return { V: V, boardBoth: hasA && hasB };
 }
 // ============================================================================ 本物のクラウドへ送って読み戻す（ステージング専用・ページの中で実行）
@@ -810,7 +820,11 @@ function judgeSplit(d1, d2) {
 //   そのあと本物の読み出し（fetchCloud…）で読み戻して、この端末の最終結果・星取表と比べる。
 //   安全のため、クラウド設定に env: 'staging' と書かれているときだけ送る（本番の設定なら何もしない）。
 //   送るのは架空の参加者だけ。ステージング用クラウドの名簿に「架空 …」の会員が増える（毎回同じ ID を使い回す）。
-async function realCloudInPage() {
+//   arg（省略可）: 2 台分担を本物のクラウドで確かめるときに使う（CLOUD-SNAPSHOT-MERGE-001）。
+//     { partial: true }            … 1 台目。クラウドには前回のテストの別の級が残っているので、成績は「自分のぶんが入っている」ことだけ見る。
+//     { also: { want, board } }    … 2 台目。1 台目の戻り値の want・board を渡す。成績は 2 台ぶんが入っていること、星取表は 2 台ぶんが両方入っていること。
+async function realCloudInPage(arg) {
+  arg = arg || {};
   var out = { ok: false, step: '', status: [], V: [] };
   function st(m) { out.status.push(String(m)); }
   var dep = await loadCloudDeps();
@@ -845,13 +859,23 @@ async function realCloudInPage() {
     fin.forEach(function (f, i) { want.push([f.p.member_id, c, f.A, f.played - f.A, f.B, f.C, ranks[i]].join('|')); });
     local += buildScoreboardClassTableHtml(c);
   });
+  out.want = want.slice();
+  if (arg.also && Array.isArray(arg.also.want)) want = want.concat(arg.also.want);
   want.sort();
   if (!er.ok) out.V.push('[R2] クラウドから成績を読み出せない');
+  else if (arg.partial || arg.also) {   // 2 台分担のときは、前回のテストの成績（別の会員 ID）がクラウドに残っているので「入っていること」だけ見る
+ want.forEach(function (w) { if (got.indexOf(w) < 0 && out.V.length < 3) out.V.push('[R2] クラウドから読み戻した成績に、この端末の結果が無い（' + w + '）'); }); }
   else if (JSON.stringify(got) !== JSON.stringify(want)) out.V.push('[R2] クラウドから読み戻した成績（' + got.length + ' 件）が、この端末の最終結果（' + want.length + ' 件）と一致しない');
   var strip = function (s) { return String(s).replace(/\s+/g, ''); };
   if (!sn || !sn.snapshot) out.V.push('[R3] クラウドに星取表のデータが無い');
   else if (strip(buildCloudSnapshotScoreboardHtml(sn.snapshot)).indexOf(strip(local)) < 0) out.V.push('[R3] クラウドから読み戻した星取表が、この端末の星取表と違う');
-  out.ok = out.V.length === 0; out.step = out.ok ? '送信・読み戻しとも一致' : '食い違いあり';
+  out.board = strip(local);
+  if (send && send.snapshot_ok === false) out.V.push('[R3] 星取表の送信が成立しなかった（snapshot_ok:false）');
+  if (arg.also && sn && sn.snapshot) {
+    if (!arg.also.board) out.V.push('[R4] 1 台目の星取表が渡されていない（検査の前提が崩れている）');
+    else if (strip(buildCloudSnapshotScoreboardHtml(sn.snapshot)).indexOf(arg.also.board) < 0) out.V.push('[R4] 2 台目が送ったあと、クラウドの星取表から 1 台目の級が消えた');
+  }
+  out.ok = out.V.length === 0; out.step = out.ok ? (arg.also ? '2 台ぶんの送信・読み戻しとも一致' : '送信・読み戻しとも一致') : '食い違いあり';
   out.count = want.length; out.tid = state.tournament_id;
   return out;
 }

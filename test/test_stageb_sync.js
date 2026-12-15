@@ -27,7 +27,12 @@ function makeClient(cfg){
     b.then=function(res,rej){ calls.push({table:table,rows:rows,onConflict:opts&&opts.onConflict,select:b._sel});
       var t=cfg[table]||{}; return Promise.resolve({data:(t.data!==undefined?t.data:null),error:(t.error||null)}).then(res,rej); };
     return b; }
-  return { _calls:calls, from:function(table){ return { upsert:function(rows,opts){ return builder(table,rows,opts); } }; } };
+  // CLOUD-SNAPSHOT-MERGE-001: 星取表は「読んでから書く」ので、読み取り（select().eq()）にも答える。
+  function reader(table){ var b={};
+    b.eq=function(){ return this; };
+    b.then=function(res,rej){ calls.push({table:table,op:'select'}); return Promise.resolve({data:[],error:null}).then(res,rej); };
+    return b; }
+  return { _calls:calls, from:function(table){ return { upsert:function(rows,opts){ return builder(table,rows,opts); }, select:function(){ return reader(table); } }; } };
 }
 let pass=0,fail=0; function ok(c,m){if(c)pass++;else{fail++;console.log('  FAIL: '+m);}}
 const env=loadEnv();
@@ -46,7 +51,8 @@ const master={ members:[{id:'m_a1',name:'甲',yomi:'こう'},{id:'m_a2',name:'�
   ok(r.counts&&r.counts.entries===2,'H3 entries 2件');
   var tbls=cli._calls.map(function(c){return c.table;});
   // CLOUD-HISTORY-SCOREBOARD-001 (#765): entries 成立後に星取表スナップショットを同梱 upsert（末尾工程・fail-soft）。
-  ok(tbls.join(',')==='members,players,tournaments,entries,tournament_snapshots','H4 upsert 順 members→players→tournaments→entries→tournament_snapshots (got '+tbls.join(',')+')');
+  //   CLOUD-SNAPSHOT-MERGE-001: 星取表は既存を読んでから書く＝末尾が「読む→書く」の 2 回になる。
+  ok(tbls.join(',')==='members,players,tournaments,entries,tournament_snapshots,tournament_snapshots','H4 upsert 順 members→players→tournaments→entries→tournament_snapshots（読む→書く） (got '+tbls.join(',')+')');
   var mc=cli._calls.filter(function(c){return c.table==='members';})[0];
   ok(mc.onConflict==='club_id,member_id','H5 members onConflict=club_id,member_id');
   var pc=cli._calls.filter(function(c){return c.table==='players';})[0];
