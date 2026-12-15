@@ -7,7 +7,8 @@
 //     どちらも、機能 1 つだけを見るテストでは通り、大会を通しで回して初めて出た。
 //
 //   何をするか:
-//     seed ごとに「人数（奇数・偶数）・クラス数・回戦数・棄権・途中参加・過去結果の修正・勝敗」を乱数で決め、
+//     seed ごとに「人数（奇数・偶数）・クラス数・回戦数・棄権・途中参加・過去結果の修正・勝敗」と、運営が手で行う操作
+//     （対戦相手の変更・組み合わせの再生成・不戦勝の取り消し・棄権からの復帰）を乱数で決め、
 //     実ブラウザの本物のアプリで、受付 → 開始 → 勝敗入力 → 確定 … → 最終結果 まで進める。
 //     進めるたびに、下の「起きてはいけないこと」を、アプリの計算とは別に数え直して照合する。
 //     乱数は seed で固定（アプリ側の Math.random も差し替える）＝ 同じ seed は同じ大会になる（再現できる）。
@@ -30,7 +31,8 @@
 //
 //   このテストが保証しないこと:
 //     ・Safari / 実機での表示。Chromium だけで回す。
-//     ・手で対戦相手を入れ替える・クラスを途中で移す・リセットする、などの操作（組み合わせは自動生成だけを使う）。
+//     ・クラスを途中で移す・リセットする・参加者を削除する、などの操作。
+//     ・手で対戦相手を替えた回戦の「抜け番の公平」（運営の判断なので I7 は見ない。重複や卓数は見る）。
 //     ・クラウドとの実際の通信（送る内容を組み立てるところまで）。
 //     ・再戦が「避けられたのに出た」かどうか（件数を参考に出すだけ）。
 //
@@ -86,6 +88,12 @@ function makeScenario(seed) {
     if (n >= 6 && r() < 0.12) events.push({ kind: 'withdraw', cls: c, afterRound: pick(1, rounds - 1), mid: r() < 0.5, pick: r() });
     if (r() < 0.25) events.push({ kind: 'join', cls: c, afterRound: pick(1, Math.max(1, rounds - 1)) });
     if (r() < 0.25) events.push({ kind: 'edit', cls: c, afterRound: pick(1, rounds - 1), pickR: r(), pickM: r() });
+    // 手で行う操作（運営が当日やること）
+    if (n >= 4 && r() < 0.30) events.push({ kind: 'swap', cls: c, afterRound: pick(0, rounds - 1), pickT: r(), pickC: r(), role: r() < 0.5 ? 'p1' : 'p2' });
+    if (n >= 4 && r() < 0.15) events.push({ kind: 'swap', cls: c, afterRound: pick(0, rounds - 1), pickT: r(), pickC: r(), role: r() < 0.5 ? 'p1' : 'p2' });
+    if (r() < 0.15) events.push({ kind: 'regen', cls: c, afterRound: pick(1, rounds - 1) });
+    if (n % 2 === 1 && r() < 0.20) events.push({ kind: 'cancelbye', cls: c, afterRound: pick(1, rounds - 1), pickR: r() });
+    if (n >= 5 && r() < 0.20) events.push({ kind: 'return', cls: c, afterRound: pick(2, Math.max(2, rounds - 1)), pick: r() });
   });
   return { seed: seed, nA: nA, nB: nB, rounds: rounds, events: events, winSeed: seed * 104729 + 7 };
 }
@@ -94,7 +102,7 @@ function makeScenario(seed) {
 //   引数だけで動く（外の変数を参照しない）。違反は {id, round, cls, msg} の配列で返す。
 async function runInPage(sc) {
   var V = [];              // 違反
-  var stat = { rematch: 0, byes: 0, tables: 0, roundsDone: 0, withdraw: 0, join: 0, regen: 0, edit: 0 };
+  var stat = { rematch: 0, byes: 0, tables: 0, roundsDone: 0, withdraw: 0, join: 0, regen: 0, edit: 0, swap: 0, regenOnly: 0, cancelbye: 0, ret: 0 };
   function viol(id, cls, round, msg) { V.push({ id: id, cls: cls, round: round, msg: msg }); }
   function wait(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
   // 勝敗用の乱数（アプリの Math.random とは別）
@@ -165,7 +173,7 @@ async function runInPage(sc) {
   function text(html) { return String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); }
 
   // ---------------------------------------------------------------- 新しい組み合わせの検査（I6・I7）
-  function checkNewPairing(cls, round, label) {
+  function checkNewPairing(cls, round, label, skipFair) {
     var ps = state.pairings[cls] || [];
     var act = active(cls), actIds = {};
     act.forEach(function (p) { actIds[p.id] = 1; });
@@ -175,10 +183,16 @@ async function runInPage(sc) {
       if (m.p1 === m.p2) dup = true;
     });
     if (dup) viol('I6', cls, round, label + ': 同じ人が組み合わせに 2 回出ている');
-    if (wd) viol('I6', cls, round, label + ': 棄権した人（または居ない人）が組み合わせに入っている');
-    if (act.length >= 2 && ps.length !== Math.floor(act.length / 2)) viol('I6', cls, round, label + ': 卓の数が ' + ps.length + '（対局できる人 ' + act.length + ' 人なら ' + Math.floor(act.length / 2) + ' 卓のはず）');
+    // 手で替えた直後（skipFair）は、回戦の途中で棄権した人が「相手の勝ち」で卓に残っていてよい＝ここでは見ない
+    //   （替えて入れた人が棄権者でないことは doSwap 側で見る）。
+    if (wd && !skipFair) viol('I6', cls, round, label + ': 棄権した人（または居ない人）が組み合わせに入っている');
+    if (skipFair) {
+      var known = {}; state.players[cls].forEach(function (p) { known[p.id] = 1; });
+      ps.forEach(function (m) { if (!known[m.p1] || !known[m.p2]) viol('I6', cls, round, label + ': 登録されていない人が組み合わせに入っている'); });
+    }
+    if (!skipFair && act.length >= 2 && ps.length !== Math.floor(act.length / 2)) viol('I6', cls, round, label + ': 卓の数が ' + ps.length + '（対局できる人 ' + act.length + ' 人なら ' + Math.floor(act.length / 2) + ' 卓のはず）');
     var left = act.filter(function (p) { return !seen[p.id]; });
-    if (left.length === 1) {
+    if (left.length === 1 && !skipFair) {
       var so = sitOut(cls), min = Infinity;
       act.forEach(function (p) { if (so[p.id] < min) min = so[p.id]; });
       if (so[left[0].id] > min) viol('I7', cls, round, label + ': 抜け番 ' + left[0].name + ' はすでに ' + so[left[0].id] + ' 回抜けている（まだ ' + min + ' 回の人が居る）');
@@ -186,8 +200,7 @@ async function runInPage(sc) {
     // 参考: 再戦の件数
     var met = {};
     state.results[cls].forEach(function (rd) { rd.forEach(function (m) { met[[m.p1, m.p2].sort().join('|')] = 1; }); });
-    ps.forEach(function (m) { if (met[[m.p1, m.p2].sort().join('|')]) stat.rematch++; });
-    stat.tables += ps.length;
+    if (!skipFair) { ps.forEach(function (m) { if (met[[m.p1, m.p2].sort().join('|')]) stat.rematch++; }); stat.tables += ps.length; }
   }
 
   // ---------------------------------------------------------------- 成績まわりの検査（I1〜I5・I8〜I11）
@@ -293,8 +306,54 @@ async function runInPage(sc) {
   }
 
   // ---------------------------------------------------------------- 回戦を進める
+  var PRE = { swap: 1, regen: 1 };   // 勝敗を入れる前（その回戦の組み合わせが出ている間）に行う操作
   function eventsFor(cls, afterRound, mid) {
-    return sc.events.filter(function (e) { return e.cls === cls && e.afterRound === afterRound && (e.kind !== 'withdraw' ? !mid : !!e.mid === !!mid); });
+    return sc.events.filter(function (e) {
+      if (e.cls !== cls || e.afterRound !== afterRound) return false;
+      if (e.kind === 'withdraw') return !!e.mid === !!mid;
+      return PRE[e.kind] ? !!mid : !mid;
+    });
+  }
+  // 対戦相手を手で替える（本物の画面: 「変更」→ 選び直す →「変更を保存」）
+  async function doSwap(cls, e, r) {
+    var ps = state.pairings[cls] || [];
+    var open = []; ps.forEach(function (m, i) { if (!m.winner) open.push(i); });
+    if (!open.length) return;
+    var idx = open[Math.floor(e.pickT * open.length)], role = e.role;
+    var cur = role === 'p1' ? ps[idx].p1 : ps[idx].p2;
+    var cands = state.players[cls].filter(function (p) {
+      if (p.id === cur) return false;
+      var c = classifyChangePairingCandidate(cls, idx, p.id, role);
+      return c && c.status === 'ok';
+    });
+    if (!cands.length) return;
+    var x = cands[Math.floor(e.pickC * cands.length)];
+    var btn = document.getElementById('chgbtn_' + cls + '_' + idx);
+    if (!btn) { viol('I13', cls, r, '「変更」ボタンが無い（卓 ' + (idx + 1) + '）'); return; }
+    var beforeJson = JSON.stringify(ps);
+    btn.click(); await wait(20);
+    var selEl = document.getElementById(role === 'p1' ? 'chg-p1' : 'chg-p2'), saveBtn = document.getElementById('chg-save');
+    if (!selEl || !saveBtn) { viol('I13', cls, r, '対戦相手の変更画面が開かない'); return; }
+    selEl.value = x.id;
+    if (selEl.value !== x.id) { closeChangePairingModal(); return; }        // 選択肢に出ていない（選べない人）
+    selEl.dispatchEvent(new Event('change', { bubbles: true }));
+    saveBtn.click(); await wait(25);
+    var errEl = document.getElementById('chg-err');
+    if (document.getElementById('chg-modal')) {                             // 保存されず画面が残った
+      var why = errEl && !errEl.hidden ? errEl.innerText.replace(/\s+/g, ' ').slice(0, 80) : '理由の表示なし';
+      viol('I13', cls, r, '選べると判定された相手に替えられなかった（' + why + '）');
+      closeChangePairingModal(); return;
+    }
+    if (JSON.stringify(state.pairings[cls]) === beforeJson) { viol('I13', cls, r, '対戦相手を替えたのに組み合わせが変わっていない'); return; }
+    var now = state.pairings[cls][idx];
+    if ((role === 'p1' ? now.p1 : now.p2) !== x.id) viol('I13', cls, r, '替えた相手が卓に入っていない');
+    if (x.withdrawn) viol('I6', cls, r, '棄権した人を手で卓に入れられた（' + x.name + '）');
+    if (state.pairings[cls].length !== JSON.parse(beforeJson).length) viol('I6', cls, r, '対戦相手を替えたら卓の数が変わった');
+    stat.swap++;
+    var savedP = null;
+    try { savedP = JSON.parse(localStorage.getItem(STORAGE_KEY)).pairings[cls]; } catch (eP) { savedP = null; }
+    if (JSON.stringify(savedP) !== JSON.stringify(state.pairings[cls])) viol('I11', cls, r, '対戦相手を替えた内容が保存されていない');
+    checkNewPairing(cls, r, '対戦相手を手で替えたあと', true);
   }
   function doWithdraw(cls, e) {
     var act = active(cls);
@@ -308,7 +367,17 @@ async function runInPage(sc) {
       var cls = classes[cj];
       if (!isClassStarted(cls) || state.results[cls].length >= roundsForClass(cls)) continue;
       // 回戦の途中の棄権（未入力の対局に居れば、相手の勝ちにする確認に「はい」）
-      eventsFor(cls, r - 1, true).forEach(function (e) { if (e.kind === 'withdraw') doWithdraw(cls, e); });
+      var pre = eventsFor(cls, r - 1, true);
+      for (var pi2 = 0; pi2 < pre.length; pi2++) {
+        var pe = pre[pi2];
+        if (pe.kind === 'withdraw') doWithdraw(cls, pe);
+        if (pe.kind === 'regen') {
+          var rb0 = document.getElementById('repairBtn_' + cls);
+          if (rb0) { document.getElementById('tab-tournament').click(); rb0 = document.getElementById('repairBtn_' + cls); }
+          if (rb0) { rb0.click(); await wait(30); stat.regenOnly++; checkNewPairing(cls, r, '「組み合わせを再生成」のあと'); }
+        }
+        if (pe.kind === 'swap') { document.getElementById('tab-tournament').click(); await wait(10); await doSwap(cls, pe, r); }
+      }
       await wait(10);
       // 勝敗を入れる
       var ps = state.pairings[cls];
@@ -348,6 +417,39 @@ async function runInPage(sc) {
           var rb = document.getElementById('repairBtn_' + cls);
           if (np && rb) { rb.click(); await wait(30); stat.regen++; checkNewPairing(cls, r + 1, '途中参加のあとの再生成'); }
         }
+        if (e.kind === 'cancelbye') {
+          var byesNow = (state.byes && state.byes[cls]) || [], withBye = [];
+          byesNow.forEach(function (b, bi) { if (b) withBye.push(bi); });
+          if (withBye.length) {
+            var bri = withBye[Math.floor(e.pickR * withBye.length)], who = byesNow[bri], wBefore = getWins(cls)[who] || 0;
+            document.getElementById('tab-tournament').click(); await wait(15);
+            var cb = document.getElementById('cancelbye_' + cls + '_' + bri);
+            if (!cb) viol('I13', cls, r, '「不戦勝を取り消す」ボタンが無い（' + (bri + 1) + '回戦）');
+            else {
+              cb.click(); await wait(20);
+              var byesAfter = (state.byes && state.byes[cls]) || [];
+              if (byesAfter[bri]) viol('I8', cls, r, '不戦勝を取り消したのに記録が残っている');
+              else { stat.cancelbye++; if ((getWins(cls)[who] || 0) !== wBefore - 1) viol('I2', cls, r, '不戦勝を取り消したのに勝ち数が 1 減っていない'); }
+              checkStandings(cls, r, (bri + 1) + '回戦の不戦勝を取り消したあと');
+            }
+          }
+        }
+        if (e.kind === 'return') {
+          var wds = state.players[cls].filter(function (p) { return p.withdrawn; });
+          if (wds.length) {
+            var back = wds[Math.floor(e.pick * wds.length)];
+            toggleWithdrawn(back.id, cls); await wait(10);
+            if (back.withdrawn) viol('I13', cls, r, '棄権から復帰できなかった（' + back.name + '）');
+            else {
+              stat.ret++;
+              // 復帰した人は「次の回戦から」入る。いま出ている組み合わせは作り直さない限りそのまま。
+              document.getElementById('tab-tournament').click(); await wait(15);
+              var rb2 = document.getElementById('repairBtn_' + cls);
+              var anyWinner = (state.pairings[cls] || []).some(function (m) { return m.winner; });
+              if (rb2 && !anyWinner) { rb2.click(); await wait(30); checkNewPairing(cls, r + 1, '復帰のあとの再生成'); }
+            }
+          }
+        }
         if (e.kind === 'edit') {
           var ri = Math.floor(e.pickR * state.results[cls].length), rd = state.results[cls][ri];
           if (rd && rd.length) {
@@ -378,7 +480,7 @@ async function runInPage(sc) {
 (async () => {
   const browser = await chromium.launch({ executablePath: EXEC });
   const t0 = Date.now();
-  let bad = 0, total = { rematch: 0, byes: 0, tables: 0, roundsDone: 0, withdraw: 0, join: 0, regen: 0, edit: 0 };
+  let bad = 0, total = { rematch: 0, byes: 0, tables: 0, roundsDone: 0, withdraw: 0, join: 0, regen: 0, edit: 0, swap: 0, regenOnly: 0, cancelbye: 0, ret: 0 };
   const failed = [];
   for (const seed of SEEDS) {
     const sc = makeScenario(seed);
@@ -412,7 +514,7 @@ async function runInPage(sc) {
       if (JSON.stringify(after) !== JSON.stringify(res.finalTable)) V.push({ id: 'I12', cls: '-', round: -1, msg: '再読み込みすると順位表が変わる' });
       Object.keys(total).forEach((k) => { total[k] += res.stat[k]; });
     }
-    const shape = 'A' + sc.nA + (sc.nB ? '+B' + sc.nB : '') + '・' + sc.rounds + '回戦' + (sc.events.length ? '・' + sc.events.map((e) => ({ withdraw: '棄権', join: '途中参加', edit: '結果修正' })[e.kind] + '(' + e.cls + e.afterRound + ')').join(' ') : '');
+    const shape = 'A' + sc.nA + (sc.nB ? '+B' + sc.nB : '') + '・' + sc.rounds + '回戦' + (sc.events.length ? '・' + sc.events.map((e) => ({ withdraw: '棄権', join: '途中参加', edit: '結果修正', swap: '相手変更', regen: '再生成', cancelbye: '不戦勝取消', 'return': '復帰' })[e.kind] + '(' + e.cls + e.afterRound + ')').join(' ') : '');
     if (V.length) {
       bad++; failed.push(seed);
       console.log('  ✗ seed ' + seed + '（' + shape + '）: 違反 ' + V.length + ' 件');
@@ -428,9 +530,10 @@ async function runInPage(sc) {
   console.log('');
   console.log('  回した大会 ' + SEEDS.length + '（seed ' + SEEDS[0] + '〜' + SEEDS[SEEDS.length - 1] + '）・確定した回戦 ' + total.roundsDone + '・卓 ' + total.tables + '・不戦勝 ' + total.byes + '・再戦 ' + total.rematch + '（参考）・' + sec + ' 秒');
   console.log('  途中の出来事: 棄権 ' + total.withdraw + '・途中参加 ' + total.join + '（うち再生成 ' + total.regen + '）・過去の結果の修正 ' + total.edit);
+  console.log('  手で行う操作: 対戦相手の変更 ' + total.swap + '・組み合わせの再生成 ' + total.regenOnly + '・不戦勝の取り消し ' + total.cancelbye + '・棄権からの復帰 ' + total.ret);
   // 「何も回っていないのに緑」を防ぐ下限
   let vacuous = false;
-  if (total.roundsDone < SEEDS.length * 3 || total.tables < SEEDS.length * 3 || (SEEDS.length >= 20 && total.byes < 5) || (SEEDS.length >= 40 && (total.withdraw < 2 || total.join < 2 || total.edit < 2))) {
+  if (total.roundsDone < SEEDS.length * 3 || total.tables < SEEDS.length * 3 || (SEEDS.length >= 20 && total.byes < 5) || (SEEDS.length >= 40 && (total.withdraw < 2 || total.join < 2 || total.edit < 2 || total.swap < 2 || total.regenOnly < 1 || total.cancelbye < 1))) {
     vacuous = true;
     console.log('  ✗ FAIL: 回した量が少なすぎる（検査が空回りしている疑い）');
   }
