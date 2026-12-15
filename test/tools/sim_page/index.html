@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>通しテスト（ステージング専用）</title>
+<!--
+  TOURNAMENT-SIM のブラウザ版（SIM-PAGE-001）。
+  何をするページか:
+    test/e2e/tournament_sim_001.e2e.js（CI で Chromium が回す通しテスト）と同じ中身
+    （test/lib/tournament_sim_core.js）を、このページを開いたブラウザ自身で回す。
+    ＝ iPhone の Safari など、CI では回せない実機・ブラウザでの確認用。
+  どう動くか:
+    下の枠（iframe）にアプリ本体（../shogi_v4.html）を読み込み、その中で 1 大会ずつ自動で進める。
+    アプリは保存先（このブラウザの localStorage）を共有するので、始める前にいまのデータを控え、
+    終わったら元に戻す（ログイン情報＝ sb- で始まる項目 は消さない）。途中で閉じても、次に開いたとき戻せる。
+  置き場所:
+    ステージングにだけ置く（shogi-staging の公開物に sim/ として足す）。production には載せない。
+    アプリ本体（shogi_v4.html）は無改変。
+-->
+<style>
+  body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;margin:0;padding:14px;background:#f5f5f0;color:#222;font-size:16px;line-height:1.6}
+  h1{font-size:19px;margin:0 0 8px}
+  .box{background:#fff;border:1px solid #ccc;border-radius:8px;padding:12px;margin-bottom:12px}
+  .warn{background:#fff8e1;border-color:#e0b84c}
+  button{min-height:44px;font-size:16px;padding:6px 16px;border-radius:8px;border:1px solid #185FA5;background:#185FA5;color:#fff;cursor:pointer}
+  button.sub{background:#fff;color:#185FA5}
+  button:disabled{opacity:.5}
+  select{min-height:44px;font-size:16px}
+  label{display:block;margin:8px 0}
+  #log{white-space:pre-wrap;font-size:15px;max-height:340px;overflow:auto;background:#fafafa;border:1px solid #eee;border-radius:6px;padding:8px}
+  .ok{color:#27500A;font-weight:600}.ng{color:#A32D2D;font-weight:600}
+  #frameWrap{border:1px solid #ccc;border-radius:8px;overflow:hidden;background:#fff}
+  #app{width:100%;height:420px;border:0;display:block}
+  .small{font-size:15px;color:#555}
+</style>
+</head>
+<body>
+<h1>通しテスト（ステージング専用）</h1>
+
+<div class="box warn" id="resume" hidden>
+  前回のテストが途中で終わっています。テスト前のデータを控えてあります。<br>
+  <button id="btnRestore">テスト前のデータに戻す</button>
+</div>
+
+<div class="box">
+  このブラウザで、大会を最初から最後まで自動で何回も回し、おかしな結果（負け数がマイナス、順位の食い違い、同じ人への 2 回目の抜け番 など）が出ないかを確かめます。
+  <p class="small">テスト中は、このブラウザに入っているステージングの大会データ・名簿を一時的に空にして使います。終わると自動で元に戻します（ログイン状態はそのまま）。<b>本番のデータには触れません。</b></p>
+  <label>回す数
+    <select id="selCount">
+      <option value="10">10 大会（約 20 秒）</option>
+      <option value="40" selected>40 大会（約 1〜2 分）</option>
+      <option value="100">100 大会（約 3〜5 分）</option>
+    </select>
+  </label>
+  <label><input type="checkbox" id="chkCloud"> 最後に、ステージング用のクラウドへ実際に 1 大会送って読み戻す（ログイン中のときだけ。架空の参加者が名簿に入ります）</label>
+  <button id="btnStart">開始</button>
+  <button id="btnCopy" class="sub" disabled>結果をコピー</button>
+</div>
+
+<div class="box">
+  <div id="summary">まだ実行していません。</div>
+  <div id="log"></div>
+</div>
+
+<div id="frameWrap"><iframe id="app" title="アプリ（テスト用）"></iframe></div>
+
+<script src="tournament_sim_core.js"></script>
+<script>
+(function () {
+  'use strict';
+  var Core = window.TournamentSimCore;
+  var BACKUP_KEY = 'simpage_backup_v1';
+  var APP_URL = '../shogi_v4.html';
+  var frame = document.getElementById('app'), logEl = document.getElementById('log'), sumEl = document.getElementById('summary');
+  var lines = [];
+  function log(s, cls) { lines.push(s); var d = document.createElement('div'); if (cls) d.className = cls; d.textContent = s; logEl.appendChild(d); logEl.scrollTop = logEl.scrollHeight; }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  // ---- このブラウザのデータを控える／戻す（sb- ＝ ログイン情報、simpage_ ＝ このページ自身の控え は触らない）
+  function keep(k) { return k.indexOf('sb-') === 0 || k.indexOf('simpage_') === 0; }
+  function snapshotStorage() { var o = {}; for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (!keep(k)) o[k] = localStorage.getItem(k); } return o; }
+  function clearAppStorage() { var ks = []; for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (!keep(k)) ks.push(k); } ks.forEach(function (k) { localStorage.removeItem(k); }); }
+  function restoreStorage() {
+    var raw = localStorage.getItem(BACKUP_KEY); if (raw == null) return false;
+    var o = JSON.parse(raw);
+    clearAppStorage();
+    Object.keys(o).forEach(function (k) { localStorage.setItem(k, o[k]); });
+    // 戻した内容を読み直して確かめてから、控えを消す
+    var back = snapshotStorage();
+    if (JSON.stringify(Object.keys(back).sort().map(function (k) { return [k, back[k]]; })) !== JSON.stringify(Object.keys(o).sort().map(function (k) { return [k, o[k]]; }))) return false;
+    localStorage.removeItem(BACKUP_KEY);
+    return true;
+  }
+
+  // ---- アプリを枠に読み込む（毎回まっさらに）。乱数は seed で固定する。
+  var frameErrors = [];
+  function loadApp(appSeed) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      frame.onload = function () {
+        var w = frame.contentWindow, t0 = Date.now();
+        (function wait() {
+          var ready = false;
+          try { ready = w.eval('typeof addPlayer === "function" && typeof state === "object" && !!state'); } catch (e) { ready = false; }
+          if (ready) {
+            if (done) return; done = true;
+            w.addEventListener('error', function (ev) { frameErrors.push(String(ev && ev.message)); });
+            w.addEventListener('unhandledrejection', function (ev) { frameErrors.push('promise: ' + String(ev && ev.reason && (ev.reason.message || ev.reason))); });
+            if (appSeed != null) w.eval('(' + Core.seedRandomInPage.toString() + ')')(appSeed);
+            resolve(w);
+          } else if (Date.now() - t0 > 20000) reject(new Error('アプリの読み込みが 20 秒で終わらない'));
+          else setTimeout(wait, 30);
+        })();
+      };
+      frame.src = APP_URL + '?simpage=' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
+    });
+  }
+  // アプリのページの中で関数を実行する（文字列にして送る。戻り値はこちらの世界の値に写す）
+  function inApp(w, fn, arg) {
+    var f = w.eval('(' + fn.toString() + ')');
+    return Promise.resolve(f(arg === undefined ? undefined : JSON.parse(JSON.stringify(arg)))).then(function (v) { return v === undefined ? v : JSON.parse(JSON.stringify(v)); });
+  }
+
+  async function runOne(sc, appSeed) {
+    frameErrors = [];
+    clearAppStorage();
+    var w = await loadApp(appSeed), V = [], res = null;
+    try { res = await inApp(w, Core.runInPage, sc); res.V.forEach(function (v) { V.push('[' + v.id + '] ' + (v.cls !== '-' ? v.cls + 'クラス ' : '') + v.msg); }); }
+    catch (e) { V.push('[I14] 途中で止まった: ' + String(e && e.message).slice(0, 200)); }
+    frameErrors.forEach(function (m) { V.push('[I14] 例外: ' + m.slice(0, 200)); });
+    return { w: w, res: res, V: V };
+  }
+
+  async function main() {
+    var n = Number(document.getElementById('selCount').value), wantCloud = document.getElementById('chkCloud').checked;
+    document.getElementById('btnStart').disabled = true; document.getElementById('btnCopy').disabled = true;
+    lines = []; logEl.textContent = '';
+    var ua = navigator.userAgent;
+    log('ブラウザ: ' + ua);
+    log('画面: ' + window.innerWidth + '×' + window.innerHeight + '・開始 ' + new Date().toLocaleString('ja-JP'));
+    // いまのデータを控える（前回の控えが残っていれば、それを上書きしない）
+    if (localStorage.getItem(BACKUP_KEY) == null) localStorage.setItem(BACKUP_KEY, JSON.stringify(snapshotStorage()));
+    var t0 = Date.now(), bad = 0, total = {}, failed = [], split = { runs: 0, bad: 0, oneClass: 0 };
+    Core.STAT_KEYS.forEach(function (k) { total[k] = 0; });
+    try {
+      for (var seed = 1; seed <= n; seed++) {
+        sumEl.textContent = '実行中… ' + seed + ' / ' + n + ' 大会';
+        var sc = Core.makeScenario(seed), r = await runOne(sc, seed * 31 + 5);
+        if (r.res) {
+          // 再読み込みしても順位表が変わらない（I12）
+          frameErrors = [];
+          var w2 = await new Promise(function (resolve, reject) { var t = Date.now(); frame.onload = function () { (function wait() { var ok = false; try { ok = frame.contentWindow.eval('typeof addPlayer === "function" && typeof state === "object" && !!state'); } catch (e) { ok = false; } if (ok) resolve(frame.contentWindow); else if (Date.now() - t > 20000) reject(new Error('再読み込みが終わらない')); else setTimeout(wait, 30); })(); }; frame.contentWindow.location.reload(); });
+          var after = await inApp(w2, Core.finalTableInPage, r.res.classes), d12 = Core.diffFinalTables(r.res.finalTable, after, r.res.classes);
+          if (d12) r.V.push('[I12] ' + d12);
+          Core.STAT_KEYS.forEach(function (k) { total[k] += r.res.stat[k] || 0; });
+        }
+        if (r.V.length) { bad++; failed.push(seed); log('✗ seed ' + seed + '（' + Core.shapeOf(sc) + '）: 違反 ' + r.V.length + ' 件', 'ng'); r.V.slice(0, 6).forEach(function (m) { log('    ' + m); }); }
+        await sleep(0);
+      }
+      // 2 台で分担（A級の端末 → B級の端末 の順に、このブラウザで続けて回す。クラウドは代わりの入れ物）
+      for (var s2 = 1; s2 <= n; s2++) {
+        var base = Core.makeScenario(s2);
+        if (!Core.wantsSplit(base)) continue;
+        split.runs++; sumEl.textContent = '実行中… 2 台分担 ' + split.runs + ' 回目';
+        var devs = Core.splitScenarios(base), db = {}, key = null, outs = [], Vs = [];
+        for (var di = 0; di < devs.length; di++) {
+          var d = devs[di], rr = await runOne(d.sc, d.appSeed);
+          rr.V.forEach(function (m) { Vs.push(d.cls + '級の端末: ' + m); });
+          if (!rr.res) break;
+          try {
+            var o = await inApp(rr.w, Core.splitInPage, { db: db, key: key, clubId: 'club-sim', read: d.cls === 'B' });
+            o.errs.forEach(function (m) { Vs.push('[S1] ' + d.cls + '級の端末: ' + m); });
+            db = o.db; key = o.key; outs.push(o);
+          } catch (e) { Vs.push('[I14] ' + d.cls + '級の端末で止まった: ' + String(e && e.message).slice(0, 160)); }
+        }
+        if (outs.length === 2) { var j = Core.judgeSplit(outs[0], outs[1]); j.V.forEach(function (m) { Vs.push(m); }); if (!j.boardBoth) split.oneClass++; }
+        if (Vs.length) { bad++; split.bad++; log('✗ 分担 seed ' + s2 + '（A' + base.nA + ' と B' + base.nB + '）: 違反 ' + Vs.length + ' 件', 'ng'); Vs.slice(0, 6).forEach(function (m) { log('    ' + m); }); }
+      }
+      // 本物のクラウド（ステージング）へ 1 大会送って読み戻す
+      var cloud = null;
+      if (wantCloud) {
+        sumEl.textContent = '実行中… ステージング用クラウドへ送信';
+        var csc = { seed: 9001, nA: 5, nB: 4, rounds: 3, roster: 1, events: [], winSeed: 9001 * 104729 + 7 };
+        var cr = await runOne(csc, 9001);
+        cr.V.forEach(function (m) { log('    クラウド用の大会: ' + m, 'ng'); });
+        if (cr.res) {
+          try { cloud = await inApp(cr.w, Core.realCloudInPage); }
+          catch (e) { cloud = { ok: false, step: '止まった: ' + String(e && e.message).slice(0, 160), V: [] }; }
+          (cloud.V || []).forEach(function (m) { log('    ' + m, 'ng'); });
+          if (cloud.V && cloud.V.length) bad++;
+        }
+      }
+      var sec = ((Date.now() - t0) / 1000).toFixed(1);
+      log('回した大会 ' + n + '・確定した回戦 ' + total.roundsDone + '・卓 ' + total.tables + '・不戦勝 ' + total.byes + '・再戦 ' + total.rematch + '（参考）・' + sec + ' 秒');
+      log('出来事: 棄権 ' + total.withdraw + '・途中参加 ' + total.join + '・結果の修正 ' + total.edit + '・相手変更 ' + total.swap + '・再生成 ' + (total.regen + total.regenOnly) + '・不戦勝の取り消し ' + total.cancelbye + '・復帰 ' + total.ret);
+      log('削除 ' + total.removed + '（止めた ' + total.removeBlocked + '）・クラス移動 ' + total.moved + '（止めた ' + total.moveBlocked + '）・リセット ' + (total.resetUndo + total.resetRestart + total.resetClass + total.resetAll) + '・クラス追加 ' + total.classAdd + '・ゲスト大会 ' + total.guest + '・バックアップ ' + total.backup);
+      log('2 台で分担: ' + split.runs + ' 回（違反 ' + split.bad + '）' + (split.oneClass ? '・参考: 星取表に片方の級しか残らない ' + split.oneClass + ' 回（既知）' : ''));
+      if (wantCloud) log('ステージング用クラウド: ' + (cloud ? (cloud.ok ? '○ ' : '△ ') + cloud.step + (cloud.count ? '（' + cloud.count + ' 人・' + cloud.tid + '）' : '') : '実行できず'), cloud && cloud.ok ? 'ok' : 'ng');
+      var vac = total.roundsDone < n * 3 || total.tables < n * 3;
+      if (vac) { bad++; log('✗ 回した量が少なすぎる（検査が空回りしている疑い）', 'ng'); }
+      var verdict = bad ? '違反あり（' + bad + ' 件）' : '違反なし';
+      sumEl.innerHTML = ''; var sp = document.createElement('span'); sp.className = bad ? 'ng' : 'ok'; sp.textContent = '結果: ' + verdict + '（' + n + ' 大会・' + sec + ' 秒）'; sumEl.appendChild(sp);
+      log('結果: ' + verdict + (failed.length ? '・再現する seed: ' + failed.slice(0, 8).join(',') : ''), bad ? 'ng' : 'ok');
+    } catch (e) {
+      log('テストが途中で止まりました: ' + String(e && (e.stack || e.message)).slice(0, 400), 'ng');
+      sumEl.textContent = 'テストが途中で止まりました。下の記録を「結果をコピー」で送ってください。';
+    } finally {
+      frame.src = 'about:blank';
+      var okR = false; try { okR = restoreStorage(); } catch (e2) { okR = false; }
+      log(okR ? 'テスト前のデータに戻しました。' : '⚠ テスト前のデータに戻せませんでした。このページを開き直して「テスト前のデータに戻す」を押してください。', okR ? 'ok' : 'ng');
+      document.getElementById('btnStart').disabled = false; document.getElementById('btnCopy').disabled = false;
+      checkResume();
+    }
+  }
+
+  function checkResume() { document.getElementById('resume').hidden = localStorage.getItem(BACKUP_KEY) == null; }
+  document.getElementById('btnRestore').addEventListener('click', function () {
+    var ok = false; try { ok = restoreStorage(); } catch (e) { ok = false; }
+    log(ok ? 'テスト前のデータに戻しました。' : '⚠ 戻せませんでした。', ok ? 'ok' : 'ng'); checkResume();
+  });
+  document.getElementById('btnStart').addEventListener('click', function () { main(); });
+  document.getElementById('btnCopy').addEventListener('click', function () {
+    var text = lines.join('\n');
+    function fallback() { var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) {} document.body.removeChild(ta); }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(fallback); else fallback();
+    this.textContent = 'コピーしました';
+  });
+  // ステージング以外（本番など）では動かさない
+  var host = location.hostname;
+  if (!(host === 'staging.shogi-tour.jp' || host === 'localhost' || host === '127.0.0.1')) {
+    document.getElementById('btnStart').disabled = true;
+    sumEl.textContent = 'このページはステージング専用です（' + host + ' では実行しません）。';
+  }
+  checkResume();
+})();
+</script>
+</body>
+</html>
