@@ -9,7 +9,8 @@
 //   何をするか:
 //     seed ごとに「人数（奇数・偶数）・クラス数・回戦数・棄権・途中参加・過去結果の修正・勝敗」と、運営が手で行う操作
 //     （対戦相手の変更・組み合わせの再生成・不戦勝の取り消し・棄権からの復帰・参加者の削除・クラスの移動・
-//       リセット 3 種と「元に戻す」）を乱数で決め、
+//       リセット 3 種と「元に戻す」・クラスの追加/改名/削除・クラスごとの回戦数・ゲスト大会・
+//       バックアップの書き出しと読み込み）を乱数で決め、
 //     実ブラウザの本物のアプリで、受付 → 開始 → 勝敗入力 → 確定 … → 最終結果 まで進める。
 //     進めるたびに、下の「起きてはいけないこと」を、アプリの計算とは別に数え直して照合する。
 //     乱数は seed で固定（アプリ側の Math.random も差し替える）＝ 同じ seed は同じ大会になる（再現できる）。
@@ -31,12 +32,16 @@
 //     I14 例外（pageerror）が出る
 //     I15 居ない人が結果や組み合わせに残る（対局に関わった人を削除・クラス移動できてしまう）・受付番号が重なる・
 //         同じ会員が 2 か所に登録される
+//   2 台で分担（S1〜S4）: 2 台とも送信できる／同じ運営共通キーで大会が 1 つにまとまる／読み出した成績が
+//   2 台それぞれの最終結果と一致する／統合レポートに全員が 1 回ずつ出る。
 //   リセットについては: 消えるべきものが消える／残るべきもの（参加者・他のクラス）が残る／「元に戻す」で
 //   リセット前と同じ状態に戻る、を見る。
 //
 //   このテストが保証しないこと:
 //     ・Safari / 実機での表示。Chromium だけで回す。
-//     ・クラスの追加・削除・改名、回戦数のクラス別設定、ゲスト大会、バックアップの読み込み、2 台での分担入力。
+//     ・クラウドとの本物の通信（ネットワーク・ログイン・データベース側の権限や制約）。2 台分担と送信は、
+//       クラウドの代わりに同じ形で受け答えする「入れ物」を相手にして、アプリ側の送信・読み出しの処理を通している。
+//     ・2 台で同じ級を同時に入力する使い方（分担は「1 台 1 級」で回す）。
 //     ・不戦勝だけがあって、いまの卓にも過去の対局にも居ない人の移動・削除（めったに起きず、乱数では踏みにくい）。
 //     ・手で対戦相手を替えた回戦の「抜け番の公平」（運営の判断なので I7 は見ない。重複や卓数は見る）。
 //     ・クラウドとの実際の通信（送る内容を組み立てるところまで）。
@@ -114,21 +119,31 @@ function makeScenario(seed) {
   else if (rr < 0.24) events.push({ kind: 'resetall', cls: 'A', afterRound: pick(1, rounds - 1), undo: true });
   // 名簿（支部マスタ）から登録する人の割合。クラスの移動は名簿から登録した人にしかできない。
   const roster = [0, 0.5, 1][Math.floor(r() * 3)];
-  return { seed: seed, nA: nA, nB: nB, rounds: rounds, events: events, winSeed: seed * 104729 + 7, roster: nB ? Math.max(roster, 0.5) : roster };
+  const sc = { seed: seed, nA: nA, nB: nB, rounds: rounds, events: events, winSeed: seed * 104729 + 7, roster: nB ? Math.max(roster, 0.5) : roster };
+  // 3 つ目のクラス（追加して改名する）・クラスごとの回戦数・空のクラスの追加と削除
+  if (r() < 0.30) { sc.nC = [3, 4, 5, 6, 7][Math.floor(r() * 5)]; sc.nameC = '架空の級' + seed; sc.roundsC = r() < 0.6 ? [3, 4, 5][Math.floor(r() * 3)] : null; }
+  if (nB && r() < 0.25) sc.roundsB = [3, 4, 5, 6][Math.floor(r() * 4)];
+  sc.classAddDelete = r() < 0.5;
+  // ゲスト大会（名簿に記録しない・クラウドへ送らない）
+  if (r() < 0.12) { sc.guest = true; sc.roster = 0; sc.events = sc.events.filter((e) => e.kind !== 'move'); }
+  // バックアップ → 消す → バックアップから戻す
+  if (r() < 0.20) sc.events.push({ kind: 'backup', cls: 'A', afterRound: pick(1, rounds - 1) });
+  return sc;
 }
 
 // ============================================================================ ページ内で 1 大会を回す
 //   引数だけで動く（外の変数を参照しない）。違反は {id, round, cls, msg} の配列で返す。
 async function runInPage(sc) {
   var V = [];              // 違反
-  var stat = { rematch: 0, byes: 0, tables: 0, roundsDone: 0, withdraw: 0, join: 0, regen: 0, edit: 0, swap: 0, regenOnly: 0, cancelbye: 0, ret: 0, removed: 0, removeBlocked: 0, moved: 0, moveBlocked: 0, resetUndo: 0, resetRestart: 0, resetClass: 0, resetAll: 0 };
+  var stat = { rematch: 0, byes: 0, tables: 0, roundsDone: 0, withdraw: 0, join: 0, regen: 0, edit: 0, swap: 0, regenOnly: 0, cancelbye: 0, ret: 0, removed: 0, removeBlocked: 0, moved: 0, moveBlocked: 0, resetUndo: 0, resetRestart: 0, resetClass: 0, resetAll: 0, classAdd: 0, classRename: 0, classDel: 0, classDelBlocked: 0, classRounds: 0, guest: 0, backup: 0 };
   function viol(id, cls, round, msg) { V.push({ id: id, cls: cls, round: round, msg: msg }); }
   function wait(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
   // 勝敗用の乱数（アプリの Math.random とは別）
   var wa = (sc.winSeed >>> 0) || 1;
   function wr() { wa |= 0; wa = (wa + 0x6D2B79F5) | 0; var t = Math.imul(wa ^ (wa >>> 15), 1 | wa); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 
-  __setAppModalTestResolver(function (t) { return t === 'prompt' ? '' : true; });
+  var PROMPT = '';
+  __setAppModalTestResolver(function (t) { return t === 'prompt' ? PROMPT : true; });
   // アプリが出す警告（alert）は記録する。「止められるはず」の操作で出たものだけ消し込み、残りは I13 の違反にする。
   var ALERTS = [];
   window.alert = function (m) { ALERTS.push(String(m)); };
@@ -139,7 +154,7 @@ async function runInPage(sc) {
     seq++;
     var name = '架空 ' + cls + seq + '番', before = state.players[cls].length, p = null;
     if (viaRoster) {
-      var mid = 'm-roster-' + seq, ms = loadBranchMaster();
+      var mid = 'm-roster-' + cls + '-' + seq, ms = loadBranchMaster();
       ms.members.push({ id: mid, name: name, yomi: '', member: 'member', grade: 'ippan', last_class: cls });
       saveBranchMaster(ms);
       handlePastParticipantClassAdd(mid, cls);
@@ -155,16 +170,69 @@ async function runInPage(sc) {
     if (!ps[ps.length - 1].member_id) ps[ps.length - 1].member_id = 'm-sim-' + cls + '-' + seq;   // クラウドへ送る成績の照合用（架空）
     return ps[ps.length - 1];
   }
-  var classes = sc.nB ? ['A', 'B'] : ['A'];
+  var classes = [];
+  if (sc.nA) classes.push('A');
+  if (sc.nB) classes.push('B');
 
   // ---- 回戦数（開始前に設定の select で選ぶ）
   var sel = document.getElementById('inp-rounds');
   if (sel) { sel.value = String(sc.rounds); onChangeRounds(); }
   if (roundsForClass('A') !== sc.rounds) viol('I13', 'A', -1, '回戦数を ' + sc.rounds + ' に設定できなかった（実際 ' + roundsForClass('A') + '）');
 
+  // ---- ゲスト大会にする（開始前・参加者ゼロのうちに、設定の select で選ぶ）
+  if (sc.guest) {
+    var ks = document.getElementById('inp-tournament-kind');
+    if (!ks) viol('I13', '-', -1, '大会の種類の選択欄が無い');
+    else { ks.value = 'guest'; onChangeTournamentKind(); }
+    if (!isGuestTournament(state)) viol('I13', '-', -1, 'ゲスト大会に切り替えられなかった'); else stat.guest++;
+  }
+  // ---- クラスの追加・改名（設定の「クラスを追加」と同じ入口）
+  var clsC = null;
+  if (sc.nC) {
+    var before0 = state.classes.length, inpC = document.getElementById('inp-new-class');
+    if (!inpC) viol('I13', '-', -1, '新しいクラス名の入力欄が無い');
+    else {
+      inpC.value = ''; onClickAddClass();
+      if (state.classes.length !== before0 + 1) viol('I13', '-', -1, 'クラスを追加できなかった');
+      else {
+        clsC = state.classes[state.classes.length - 1].id; stat.classAdd++;
+        if (!Array.isArray(state.players[clsC]) || !Array.isArray(state.results[clsC]) || !Array.isArray(state.pairings[clsC])) viol('I13', clsC, -1, '追加したクラスの入れ物が無い');
+        PROMPT = sc.nameC; onClickRenameClass(clsC); PROMPT = '';
+        var nm0 = ''; state.classes.forEach(function (k) { if (k.id === clsC) nm0 = k.name; });
+        if (nm0 !== sc.nameC) viol('I13', clsC, -1, 'クラス名を変えられなかった（' + nm0 + '）'); else stat.classRename++;
+        classes.push(clsC);
+      }
+    }
+  }
+  // ---- 空のクラスを足して消す／消せないクラスは消せない
+  if (sc.classAddDelete) {
+    var idTmp = addClass('一時の級');
+    if (!idTmp) viol('I13', '-', -1, '一時のクラスを追加できなかった');
+    else {
+      onClickRemoveClass(idTmp);
+      if (state.classes.some(function (k) { return k.id === idTmp; }) || state.players[idTmp] || state.results[idTmp] || state.pairings[idTmp]) viol('I13', idTmp, -1, '空のクラスを削除できなかった（またはデータが残った）');
+      else stat.classDel++;
+      if (document.getElementById('pane-' + idTmp) || document.getElementById('result-' + idTmp)) viol('I13', idTmp, -1, '削除したクラスの画面が残っている');
+    }
+    onClickRemoveClass('A');
+    if (!state.classes.some(function (k) { return k.id === 'A'; }) || !takeAlert(/削除できません/)) viol('I13', 'A', -1, 'A クラスの削除が止まらなかった（または理由が出ない）'); else stat.classDelBlocked++;
+  }
   var i;
   for (i = 0; i < sc.nA; i++) reg('A', wr() < sc.roster);
   for (i = 0; i < sc.nB; i++) reg('B', wr() < sc.roster);
+  if (clsC) for (i = 0; i < sc.nC; i++) reg(clsC, wr() < sc.roster);
+  if (clsC) {   // 参加者が居るクラスは削除できない
+    onClickRemoveClass(clsC);
+    if (!state.classes.some(function (k) { return k.id === clsC; }) || !takeAlert(/削除できません/)) viol('I13', clsC, -1, '参加者が居るクラスの削除が止まらなかった'); else stat.classDelBlocked++;
+  }
+  // ---- クラスごとの回戦数（開始前だけ変えられる）
+  function setClassRounds(c, n) {
+    onChangeClassRounds(c, String(n));
+    if (roundsForClass(c) !== n) viol('I13', c, -1, 'クラスごとの回戦数を ' + n + ' にできなかった（実際 ' + roundsForClass(c) + '）'); else stat.classRounds++;
+  }
+  if (sc.roundsB && sc.nB) setClassRounds('B', sc.roundsB);
+  if (clsC && sc.roundsC) setClassRounds(clsC, sc.roundsC);
+  classes.forEach(function (c) { if (c !== 'B' && c !== clsC && roundsForClass(c) !== sc.rounds) viol('I13', c, -1, '他のクラスの回戦数まで変わった'); });
   if (typeof todayYmd === 'function' && state.report) state.report.date = todayYmd();
   save();
 
@@ -283,7 +351,8 @@ async function runInPage(sc) {
       var rd = state.results[cls][ri] || [];
       if (rd.some(function (m) { return m.p1 === b || m.p2 === b; })) viol('I8', cls, round, label + ': その回戦で対局した人に不戦勝（' + (ri + 1) + '回戦・' + getName(b, cls) + '）');
     });
-    // I9: クラウドへ送る成績
+    // I9: クラウドへ送る成績（ゲスト大会は送らないので見ない。送信が止まることは最後に確かめる）
+    if (!sc.guest) {
     var master = { members: [] };
     classes.forEach(function (c) { state.players[c].forEach(function (p) { master.members.push({ id: p.member_id, name: p.name, yomi: '' }); }); });
     var payload = buildCloudSyncPayload(master, {});
@@ -296,6 +365,7 @@ async function runInPage(sc) {
       if (!e) { viol('I9', cls, round, label + ': クラウドへ送る成績に居ない（' + f.p.name + '）'); return; }
       if (e.wins !== f.A || e.losses !== f.played - f.A || e.sos !== f.B || e.sodos !== f.C || e.losses < 0) viol('I9', cls, round, label + ': クラウドへ送る成績が最終結果と違う（' + f.p.name + ' 送る ' + e.wins + '-' + e.losses + ' / 画面 ' + f.A + '-' + (f.played - f.A) + '）');
     });
+    }
     // I11: 保存した内容を読み直す
     var raw = localStorage.getItem(STORAGE_KEY), back = null;
     try { back = normalizeState(JSON.parse(raw)); } catch (e) { back = null; }
@@ -316,7 +386,7 @@ async function runInPage(sc) {
     var snap = JSON.parse(JSON.stringify(buildPublicLiveSnapshot(state, { display_mode: 'full' })));
     var cloud = buildCloudSnapshotScoreboardHtml(snap);
     var local = '';
-    classes.forEach(function (c) { if (state.players[c].length) local += buildScoreboardClassTableHtml(c); });
+    state.classes.forEach(function (k) { if (state.players[k.id] && state.players[k.id].length) local += buildScoreboardClassTableHtml(k.id); });
     var strip = function (s) { return String(s).replace(/\s+/g, ''); };
     if (strip(cloud).indexOf(strip(local)) < 0) viol('I10', '-', round, label + ': クラウドの星取表が、この端末の星取表と違う');
     if (/-\d+\s*<\/td>/.test(cloud)) viol('I1', '-', round, label + ': クラウドの星取表に負の数');
@@ -446,8 +516,9 @@ async function runInPage(sc) {
   }
   // クラスの移動（名簿の画面で、別のクラスのボタンを押したのと同じ入口）
   async function doMove(cls, e, r) {
-    var other = cls === 'A' ? 'B' : 'A';
-    if (classes.indexOf(other) < 0) return;
+    var others = classes.filter(function (c) { return c !== cls; });
+    if (!others.length) return;
+    var other = others[Math.floor(e.pick * 7919) % others.length];
     var linked = state.players[cls].filter(function (p) { return /^m-roster-/.test(p.member_id || ''); });
     if (!linked.length || state.players[cls].length < 5) return;
     var poolM = benched(cls).filter(function (x) { return /^m-roster-/.test(x.member_id || ''); });
@@ -480,7 +551,8 @@ async function runInPage(sc) {
   //   「元に戻す」は、保存→読み込みと同じ整え直し（normalizeState）を通る。空の項目（例: 市町村が空文字）が
   //   落ちるのは再読み込みでも同じなので、比べる前の写しも同じ整え直しを通しておく。
   function pictureOf(st) {
-    var o = { players: st.players, results: st.results, pairings: st.pairings, byes: {}, started: {}, rounds: st.rounds };
+    var o = { players: st.players, results: st.results, pairings: st.pairings, byes: {}, started: {}, rounds: st.rounds, kind: st.tournament_kind || 'normal',
+      classes: (st.classes || []).map(function (k) { return [k.id, k.name, k.rounds == null ? null : k.rounds]; }) };
     Object.keys(st.players).forEach(function (c) {
       o.byes[c] = byeRoundsIn(st, c);
       o.started[c] = (st.classes || []).some(function (k) { return k && k.id === c && k.started === true; });
@@ -519,7 +591,7 @@ async function runInPage(sc) {
   for (var ci = 0; ci < classes.length; ci++) await startClass(classes[ci], '開始直後');
 
   // ---------------------------------------------------------------- 回戦を進める（全クラスが最終回戦を終えるまで）
-  var guard = 0, GUARD_MAX = sc.rounds * 4 + 12;
+  var guard = 0, GUARD_MAX = 6 * 4 + 16;
   function allDone() { return classes.every(function (c) { return !isClassStarted(c) ? state.players[c].length < 2 : state.results[c].length >= roundsForClass(c); }); }
   while (!allDone() && guard++ < GUARD_MAX) {
     var maxR = 0;
@@ -625,16 +697,42 @@ async function runInPage(sc) {
           }
         }
         if (e.kind === 'resetclass') {
-          var other = cls === 'A' ? 'B' : 'A';
-          var otherBefore = JSON.stringify([state.players[other], state.results[other], state.pairings[other], getByeRounds(other), isClassStarted(other)]);
+          var snapOthers = function () { return JSON.stringify(classes.filter(function (c) { return c !== cls; }).map(function (c) { return [c, state.players[c], state.results[c], state.pairings[c], getByeRounds(c), isClassStarted(c)]; })); };
+          var otherBefore = snapOthers();
           var mineBefore = JSON.stringify(state.players[cls]);
           resetClassForClass(cls); await wait(30);
           if (state.results[cls].length || state.pairings[cls].length || isClassStarted(cls)) viol('I13', cls, r, 'クラスのリセット: 結果・組み合わせ・開始済みが残っている');
           if (getByeRounds(cls).length) viol('I8', cls, r, 'クラスのリセット: 不戦勝の記録が残っている');
           var wz = getWins(cls); Object.keys(wz).forEach(function (id) { if (wz[id]) viol('I2', cls, r, 'クラスのリセット: 勝ち数が残っている（' + getName(id, cls) + '）'); });
           if (JSON.stringify(state.players[cls]) !== mineBefore) viol('I13', cls, r, 'クラスのリセット: 参加者一覧が変わった');
-          if (JSON.stringify([state.players[other], state.results[other], state.pairings[other], getByeRounds(other), isClassStarted(other)]) !== otherBefore) viol('I13', other, r, 'クラスのリセット: 他のクラスのデータが変わった');
+          if (snapOthers() !== otherBefore) viol('I13', cls, r, 'クラスのリセット: 他のクラスのデータが変わった');
           stat.resetClass++; resetHappened = true;      // このクラスは次の周で最初から始め直す
+        }
+        if (e.kind === 'backup') {
+          var picB = picture();
+          var textB = serializeTournamentBackup(state, '2026-01-01T00:00:00.000Z', readClubProfileRaw());
+          // 読み込んではいけないファイル 3 種（それぞれ、ほかの点は本物のバックアップと同じにする＝その検査だけが効いているかを見る）
+          var objB = JSON.parse(textB);
+          var bads = [
+            ['種類が違う', (function () { var o = JSON.parse(textB); o.kind = 'something_else'; return JSON.stringify(o); })()],
+            ['版が違う', (function () { var o = JSON.parse(textB); o.schema_version = Number(objB.schema_version) + 99; return JSON.stringify(o); })()],
+            ['途中で切れている', textB.slice(0, Math.floor(textB.length / 2))]
+          ];
+          for (var bi2 = 0; bi2 < bads.length; bi2++) {
+            var okBad = importTournamentBackupFromText(bads[bi2][1]); await wait(20);
+            if (okBad !== false || !takeAlert(/./)) viol('I13', '-', r, 'バックアップとして読めないファイル（' + bads[bi2][0] + '）を弾かなかった（または理由が出ない）');
+            if (picture() !== picB) viol('I11', '-', r, '弾いたはずのファイル（' + bads[bi2][0] + '）で、いまのデータが変わった');
+          }
+          resetAll(); await wait(40);
+          importTournamentBackupFromText(textB); await wait(60);
+          if (pictureOf(state) !== picB) viol('I11', '-', r, 'バックアップから戻したら、書き出したときと違う状態になった');
+          else {
+            stat.backup++;
+            var backB = null; try { backB = normalizeState(JSON.parse(localStorage.getItem(STORAGE_KEY))); } catch (eBB) { backB = null; }
+            if (!backB || pictureOf(backB) !== picB) viol('I11', '-', r, 'バックアップから戻した内容が保存されていない');
+          }
+          classes.forEach(function (c) { if (isClassStarted(c)) checkStandings(c, r, 'バックアップから戻したあと'); });
+          resetHappened = true;
         }
         if (e.kind === 'resetprogress' || e.kind === 'resetall') {
           var pic = picture(), lab = e.kind === 'resetall' ? 'すべてリセット' : '進行データのリセット';
@@ -651,6 +749,10 @@ async function runInPage(sc) {
     checkScreens(maxR, maxR + '回戦のあと');
   }
   if (guard >= GUARD_MAX && !allDone()) viol('I13', '-', sc.rounds, '大会が最後まで進まなかった（途中で止まった）');
+  if (sc.guest) {
+    var sendRes = await sendTournamentToCloud(function () {});
+    if (!sendRes || sendRes.ok !== false || sendRes.step !== 'guest-mode') viol('I9', '-', sc.rounds, 'ゲスト大会なのにクラウド送信が止まらなかった（' + JSON.stringify(sendRes).slice(0, 80) + '）');
+  }
   ALERTS.forEach(function (m) { viol('I13', '-', -1, '予定にない警告: ' + m.replace(/\s+/g, ' ').slice(0, 100)); });
   // 最後まで回ったか
   classes.forEach(function (c) {
@@ -662,11 +764,79 @@ async function runInPage(sc) {
   return { V: V, stat: stat, finalTable: finalTable, classes: classes };
 }
 
+// ============================================================================ 2 台で分担して入力する（1 台目=A級・2 台目=B級）
+//   クラウド（Supabase）の代わりに、同じ呼び出しに同じ形で答える「入れ物」を使う。2 台のあいだは、その中身を
+//   受け渡す。アプリ側は本物の送信（syncTournamentToCloud）と本物の読み出し（fetchCloud…）をそのまま通る。
+//   ＝ 通信・ログイン・データベース側の決まり（権限や制約）は見ていない。
+async function splitInPage(a) {
+  function fake(db) {
+    if (!db.tables) db.tables = { members: [], players: [], tournaments: [], entries: [], tournament_snapshots: [] };
+    if (!db.seq) db.seq = 1;
+    function q(table) {
+      var filters = [], op = null, rows = null, conflict = [], cols = null;
+      function exec() {
+        var T = db.tables[table];
+        if (!T) return { data: null, error: { message: 'no table ' + table } };
+        if (op === 'upsert') {
+          var out = [];
+          rows.forEach(function (r) {
+            var hit = null;
+            if (conflict.length) T.forEach(function (x) { if (conflict.every(function (k) { return x[k] === r[k]; })) hit = x; });
+            if (hit) { Object.keys(r).forEach(function (k) { hit[k] = r[k]; }); out.push(hit); }
+            else { var n = JSON.parse(JSON.stringify(r)); if (n.id == null && table !== 'tournament_snapshots') n.id = table + '-' + (db.seq++); T.push(n); out.push(n); }
+          });
+          return { data: cols ? JSON.parse(JSON.stringify(out)) : null, error: null };
+        }
+        var res = JSON.parse(JSON.stringify(T.filter(function (x) { return filters.every(function (f) { return x[f[0]] === f[1]; }); })));
+        if (table === 'players' && /members\(/.test(cols || '')) res.forEach(function (pl) { var m = null; db.tables.members.forEach(function (x) { if (x.member_id === pl.member_id && x.club_id === pl.club_id) m = x; }); pl.members = m; });
+        return { data: res, error: null };
+      }
+      var api = {
+        upsert: function (r, o) { op = 'upsert'; rows = Array.isArray(r) ? r : [r]; conflict = String((o && o.onConflict) || '').split(',').filter(Boolean); return api; },
+        select: function (c) { cols = c; if (!op) op = 'select'; return api; },
+        eq: function (k, v) { filters.push([k, v]); return api; },
+        then: function (f, g) { return Promise.resolve().then(exec).then(f, g); }
+      };
+      return api;
+    }
+    return { from: q };
+  }
+  var out = { errs: [] }, status = [];
+  function st(m) { status.push(String(m)); }
+  if (a.key) { var ap = applyOpsSharedKey(a.key, st); if (!ap || !ap.ok) out.errs.push('受け取ったキーに合わせられなかった: ' + status.join(' / ')); out.key = a.key; }
+  else { out.key = issueOpsSharedKey(st); if (!/^\d{4}$/.test(out.key || '')) out.errs.push('運営共通キーを発行できなかった: ' + status.join(' / ')); }
+  out.tid = state.tournament_id;
+  var client = fake(a.db);
+  out.send = await syncTournamentToCloud(client, loadBranchMaster(), { clubId: a.clubId });
+  out.final = [];
+  Object.keys(state.players).forEach(function (c) {
+    if (!state.players[c].length) return;
+    var fin = calcFinal(c), ranks = computeDisplayRanks(fin, c);
+    fin.forEach(function (f, i) { out.final.push({ mid: f.p.member_id, name: f.p.name, cls: c, w: f.A, l: f.played - f.A, b: f.B, c: f.C, rank: ranks[i] }); });
+  });
+  if (a.read) {
+    var tr = await fetchCloudTournamentIdByAppId(client, out.tid, a.clubId);
+    var er = tr && tr.id ? await fetchCloudEntriesForTournament(client, tr.id, a.clubId) : { ok: false, entries: [] };
+    var sn = tr && tr.id ? await fetchCloudSnapshotForTournament(client, tr.id) : { ok: false, snapshot: null };
+    var txt = function (h) { return String(h).replace(/<rt>[^<]*<\/rt>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); };
+    out.read = {
+      ok: !!(tr && tr.ok && tr.id && er.ok),
+      entries: (er.entries || []).map(function (e) { return { mid: e.players && e.players.member_id, cls: e['class'], w: e.wins, l: e.losses, b: e.sos, c: e.sodos, rank: e.final_rank }; }),
+      reportPC: txt(buildCloudMergedReportHtml(er.entries || [], false)),
+      reportSP: txt(buildCloudMergedReportHtml(er.entries || [], true)),
+      board: txt(buildCloudSnapshotScoreboardHtml(sn.snapshot))
+    };
+  }
+  out.db = a.db;
+  out.nTournaments = a.db.tables.tournaments.length;
+  return out;
+}
+
 // ============================================================================ 本体
 (async () => {
   const browser = await chromium.launch({ executablePath: EXEC });
   const t0 = Date.now();
-  let bad = 0, total = { rematch: 0, byes: 0, tables: 0, roundsDone: 0, withdraw: 0, join: 0, regen: 0, edit: 0, swap: 0, regenOnly: 0, cancelbye: 0, ret: 0, removed: 0, removeBlocked: 0, moved: 0, moveBlocked: 0, resetUndo: 0, resetRestart: 0, resetClass: 0, resetAll: 0 };
+  let bad = 0, total = { rematch: 0, byes: 0, tables: 0, roundsDone: 0, withdraw: 0, join: 0, regen: 0, edit: 0, swap: 0, regenOnly: 0, cancelbye: 0, ret: 0, removed: 0, removeBlocked: 0, moved: 0, moveBlocked: 0, resetUndo: 0, resetRestart: 0, resetClass: 0, resetAll: 0, classAdd: 0, classRename: 0, classDel: 0, classDelBlocked: 0, classRounds: 0, guest: 0, backup: 0 };
   const failed = [];
   for (const seed of SEEDS) {
     const sc = makeScenario(seed);
@@ -697,10 +867,14 @@ async function runInPage(sc) {
       await pg.reload();
       await pg.waitForFunction(() => typeof addPlayer === 'function' && typeof state === 'object');
       const after = await pg.evaluate((cs) => { const o = {}; cs.forEach((c) => { o[c] = calcFinal(c).map((f) => [f.p.id, f.A, f.played, f.B, f.C]); }); return o; }, res.classes);
-      if (JSON.stringify(after) !== JSON.stringify(res.finalTable)) V.push({ id: 'I12', cls: '-', round: -1, msg: '再読み込みすると順位表が変わる' });
+      if (JSON.stringify(after) !== JSON.stringify(res.finalTable)) {
+        let detail = '';
+        res.classes.forEach((c) => { const x = res.finalTable[c] || [], y = after[c] || []; for (let i = 0; i < Math.max(x.length, y.length); i++) { if (JSON.stringify(x[i]) !== JSON.stringify(y[i]) && !detail) detail = c + 'クラス ' + (i + 1) + ' 番目: 前 ' + JSON.stringify(x[i]) + ' → 後 ' + JSON.stringify(y[i]); } });
+        V.push({ id: 'I12', cls: '-', round: -1, msg: '再読み込みすると順位表が変わる（' + detail + '）' });
+      }
       Object.keys(total).forEach((k) => { total[k] += res.stat[k]; });
     }
-    const shape = 'A' + sc.nA + (sc.nB ? '+B' + sc.nB : '') + '・' + sc.rounds + '回戦' + (sc.events.length ? '・' + sc.events.map((e) => ({ withdraw: '棄権', join: '途中参加', edit: '結果修正', swap: '相手変更', regen: '再生成', cancelbye: '不戦勝取消', 'return': '復帰', remove: '削除', move: 'クラス移動', resetclass: 'クラスリセット', resetprogress: '進行リセット', resetall: '全リセット' })[e.kind] + '(' + e.cls + e.afterRound + (e.undo === false ? '・やり直し' : '') + ')').join(' ') : '');
+    const shape = (sc.guest ? 'ゲスト・' : '') + 'A' + sc.nA + (sc.nB ? '+B' + sc.nB : '') + (sc.nC ? '+C' + sc.nC : '') + '・' + sc.rounds + '回戦' + (sc.roundsB ? '(B' + sc.roundsB + ')' : '') + (sc.roundsC ? '(C' + sc.roundsC + ')' : '') + (sc.events.length ? '・' + sc.events.map((e) => ({ withdraw: '棄権', join: '途中参加', edit: '結果修正', swap: '相手変更', regen: '再生成', cancelbye: '不戦勝取消', 'return': '復帰', remove: '削除', move: 'クラス移動', resetclass: 'クラスリセット', resetprogress: '進行リセット', resetall: '全リセット', backup: 'バックアップ' })[e.kind] + '(' + e.cls + e.afterRound + (e.undo === false ? '・やり直し' : '') + ')').join(' ') : '');
     if (V.length) {
       bad++; failed.push(seed);
       console.log('  ✗ seed ' + seed + '（' + shape + '）: 違反 ' + V.length + ' 件');
@@ -711,6 +885,60 @@ async function runInPage(sc) {
     }
     await ctx.close();
   }
+  // ---------------------------------------------------------------- 2 台で分担（A級と B級を別の端末で入力して、同じ大会として送る）
+  const split = { runs: 0, bad: 0, boardOneClassOnly: 0 };
+  for (const seed of SEEDS) {
+    const base = makeScenario(seed);
+    if (!base.nB || base.guest || !((seed <= 16) || seed % 3 === 0)) continue;
+    split.runs++;
+    const V = [];
+    const devs = [];
+    let db = {}, key = null;
+    for (const d of [{ cls: 'A', n: base.nA }, { cls: 'B', n: base.nB }]) {
+      const sc = { seed: seed, nA: d.cls === 'A' ? d.n : 0, nB: d.cls === 'B' ? d.n : 0, rounds: base.rounds, roster: 1, winSeed: base.winSeed + (d.cls === 'B' ? 17 : 0),
+        events: base.events.filter((e) => e.cls === d.cls && ['withdraw', 'join', 'edit', 'swap', 'regen', 'cancelbye', 'return'].indexOf(e.kind) >= 0).map((e) => Object.assign({}, e)) };
+      const ctx = await browser.newContext({ viewport: { width: 414, height: 896 }, timezoneId: 'Asia/Tokyo', locale: 'ja-JP' });
+      await ctx.addInitScript((s) => { let a = (s >>> 0) || 1; Math.random = function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }, seed * 31 + (d.cls === 'B' ? 6 : 5));
+      const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => V.push('[I14] ' + d.cls + '級の端末で例外: ' + String(e.message).slice(0, 150)));
+      await pg.route('**/*', (r) => (r.request().url().startsWith('file:') || r.request().url() === TARGET) ? r.continue() : r.abort());
+      await pg.goto(TARGET);
+      await pg.waitForFunction(() => typeof addPlayer === 'function' && typeof state === 'object');
+      try {
+        const res = await pg.evaluate(runInPage, sc);
+        res.V.forEach((v) => V.push('[' + v.id + '] ' + d.cls + '級の端末: ' + v.msg));
+        const o = await pg.evaluate(splitInPage, { db: db, key: key, clubId: 'club-sim', read: d.cls === 'B' });
+        o.errs.forEach((m) => V.push('[S1] ' + d.cls + '級の端末: ' + m));
+        db = o.db; key = o.key; devs.push(o);
+      } catch (e) { V.push('[I14] ' + d.cls + '級の端末で止まった: ' + String(e.message).split('\n')[0].slice(0, 200)); }
+      await ctx.close();
+    }
+    if (devs.length === 2) {
+      const d1 = devs[0], d2 = devs[1], rd = d2.read || { entries: [], reportPC: '', reportSP: '', board: '' };
+      // S1 送信が 2 台とも成功し、送れなかった人が居ない
+      [d1, d2].forEach((d, i) => { if (!d.send || !d.send.ok || (d.send.counts && (d.send.counts.unresolved || d.send.counts.skipped))) V.push('[S1] ' + (i + 1) + ' 台目の送信が成功しなかった（' + JSON.stringify(d.send).slice(0, 120) + '）'); });
+      // S2 同じキー・同じ大会 ID になり、クラウド側の大会は 1 つ
+      if (!/^t_\d{4}_\d{2}_\d{2}_\d{4}$/.test(d1.tid || '') || d1.tid !== d2.tid || d1.key !== d2.key) V.push('[S2] 2 台の大会 ID が一致しない（' + d1.tid + ' / ' + d2.tid + '）');
+      if (d2.nTournaments !== 1) V.push('[S2] クラウド側の大会が ' + d2.nTournaments + ' 個に割れた');
+      // S3 読み出した成績は、2 台それぞれの最終結果を合わせたものと一致
+      const want = d1.final.concat(d2.final), key2 = (x) => [x.mid, x.cls, x.w, x.l, x.b, x.c, x.rank].join('|');
+      if (!rd.ok) V.push('[S3] クラウドから読み出せなかった');
+      if (JSON.stringify(rd.entries.map(key2).sort()) !== JSON.stringify(want.map(key2).sort())) V.push('[S3] 読み出した成績（' + rd.entries.length + ' 件）が、2 台の最終結果（' + want.length + ' 件）と一致しない');
+      // S4 統合レポート（PC 表示・スマホ表示）に全員が 1 回ずつ出る
+      [['PC', rd.reportPC], ['スマホ', rd.reportSP]].forEach(([lab, tx]) => {
+        want.forEach((p) => { const n = tx.split(p.name).length - 1; if (n !== 1) V.push('[S4] 統合レポート（' + lab + '）に ' + p.name + ' が ' + n + ' 回出ている'); });
+        if (/-\d+\s*[勝敗]|[勝敗]\s*-\d/.test(tx)) V.push('[S4] 統合レポート（' + lab + '）に負の数');
+      });
+      // 参考（既知の制約）: 星取表は「あとから送った端末」の内容で置き換わる。両方の級が出ているかを数えるだけ（違反にはしない）。
+      const hasA = d1.final.some((p) => rd.board.indexOf(p.name) >= 0), hasB = d2.final.some((p) => rd.board.indexOf(p.name) >= 0);
+      if (!(hasA && hasB)) split.boardOneClassOnly++;
+    }
+    if (V.length) {
+      split.bad++; bad++; failed.push(seed);
+      console.log('  ✗ 分担 seed ' + seed + '（A' + base.nA + ' と B' + base.nB + ' を別の端末で）: 違反 ' + V.length + ' 件');
+      V.slice(0, 8).forEach((m) => console.log('      ' + m));
+    } else if (VERBOSE) console.log('  ✓ 分担 seed ' + seed + '（A' + base.nA + ' と B' + base.nB + '）');
+  }
   await browser.close();
   const sec = ((Date.now() - t0) / 1000).toFixed(1);
   console.log('');
@@ -719,9 +947,11 @@ async function runInPage(sc) {
   console.log('  手で行う操作: 対戦相手の変更 ' + total.swap + '・組み合わせの再生成 ' + total.regenOnly + '・不戦勝の取り消し ' + total.cancelbye + '・棄権からの復帰 ' + total.ret);
   console.log('  削除: できた ' + total.removed + '／止めた ' + total.removeBlocked + '・クラスの移動: できた ' + total.moved + '／止めた ' + total.moveBlocked);
   console.log('  リセット: 進行→元に戻す ' + total.resetUndo + '・進行→やり直し ' + total.resetRestart + '・クラスだけ ' + total.resetClass + '・すべて→元に戻す ' + total.resetAll);
+  console.log('  クラス: 追加 ' + total.classAdd + '・改名 ' + total.classRename + '・削除 ' + total.classDel + '（止めた ' + total.classDelBlocked + '）・クラスごとの回戦数 ' + total.classRounds + '／ゲスト大会 ' + total.guest + '／バックアップから戻す ' + total.backup);
+  console.log('  2 台で分担: ' + split.runs + ' 回（違反 ' + split.bad + '）' + (split.boardOneClassOnly ? '・参考: クラウドの星取表に片方の級しか残らなかった ' + split.boardOneClassOnly + ' 回（既知の制約）' : ''));
   // 「何も回っていないのに緑」を防ぐ下限
   let vacuous = false;
-  if (total.roundsDone < SEEDS.length * 3 || total.tables < SEEDS.length * 3 || (SEEDS.length >= 20 && total.byes < 5) || (SEEDS.length >= 40 && (total.withdraw < 2 || total.join < 2 || total.edit < 2 || total.swap < 2 || total.regenOnly < 1 || total.cancelbye < 1 || total.removeBlocked < 1 || total.moveBlocked < 1 || total.removed + total.moved < 1 || total.resetUndo + total.resetRestart + total.resetClass + total.resetAll < 2))) {
+  if (total.roundsDone < SEEDS.length * 3 || total.tables < SEEDS.length * 3 || (SEEDS.length >= 20 && total.byes < 5) || (SEEDS.length >= 40 && (total.withdraw < 2 || total.join < 2 || total.edit < 2 || total.swap < 2 || total.regenOnly < 1 || total.cancelbye < 1 || total.removeBlocked < 1 || total.moveBlocked < 1 || total.removed + total.moved < 1 || total.resetUndo + total.resetRestart + total.resetClass + total.resetAll < 2 || total.classAdd < 2 || total.classDel < 2 || total.classRounds < 1 || total.guest < 1 || total.backup < 1 || split.runs < 3))) {
     vacuous = true;
     console.log('  ✗ FAIL: 回した量が少なすぎる（検査が空回りしている疑い）');
   }
