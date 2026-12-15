@@ -97,6 +97,9 @@ async function enterAll(pg, cls) {
     ok(!!pastBtn, 'A7 過去の結果（1回戦）に「不戦勝を取り消す」ボタンがある');
     const lineTxt = await pg.evaluate(() => { var b = document.getElementById('cancelbye_A_0'); return b ? b.parentNode.innerText : ''; });
     ok(lineTxt.indexOf(waiter1.name) >= 0 && lineTxt.indexOf('不戦勝（1勝）') >= 0, 'A8 その行に氏名と「□ 不戦勝（1勝）」');
+    const lineLook = await pg.evaluate(() => { var l = document.querySelector('.bye-line'), m = document.querySelector('.past-match, .result-row, .pm-row') || l.previousElementSibling, cs = getComputedStyle(l), ms = m ? getComputedStyle(m) : null; return { head: l.firstElementChild.innerText, first: l.innerText.replace(/\s+/g, ' ').indexOf('抜け番') === 0, border: cs.borderTopStyle, bg: cs.backgroundColor, prevBg: ms ? ms.backgroundColor : '', over: document.documentElement.scrollWidth > innerWidth }; });
+    ok(lineLook.head === '抜け番' && lineLook.first, 'A8b 不戦勝の行は「抜け番」で始まる');
+    ok(lineLook.border === 'dashed' && lineLook.bg !== lineLook.prevBg && !lineLook.over, 'A8c 対局の行と見た目が違う（破線の枠・地の色が違う）・横にはみ出さない（実測 ' + lineLook.bg + ' / 直前の行 ' + lineLook.prevBg + '）');
     // 見た目: ボタンは 44px 以上・文字 15px 以上
     const box = await pg.evaluate(() => { var b = document.getElementById('cancelbye_A_0'); if (!b) return null; var r = b.getBoundingClientRect(); return { h: r.height, fs: parseFloat(getComputedStyle(b).fontSize), pfs: parseFloat(getComputedStyle(b.parentNode).fontSize) }; });
     ok(box && box.h >= 44 && box.fs >= 15 && box.pfs >= 15, 'A9 取り消しボタンは高さ 44px 以上・文字 15px 以上（' + JSON.stringify(box) + '）');

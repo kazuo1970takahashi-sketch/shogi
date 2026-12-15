@@ -446,7 +446,9 @@ body.sb-active{overflow:hidden}
 .sb-mark-bye{color:#1b7a2e}
 .bye-mark{font-weight:bold;color:#27500A}
 .bye-label{font-size:15px;color:#555}
-.bye-line{display:flex;align-items:center;gap:6px;padding:6px 8px;background:#f8f8f8;border-radius:6px;margin-bottom:3px;font-size:15px}
+/* BYE-LINE-LABEL-001: 対局の行（灰色の地）と見分けが付くように、白地＋破線の枠＋先頭に「抜け番」の札。狭い画面では折り返す。 */
+.bye-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;background:#fff;border:1px dashed #ccc;border-radius:6px;margin-bottom:3px;font-size:15px}
+.bye-line-head{font-size:15px;color:#444;background:#eee;border-radius:4px;padding:2px 8px;white-space:nowrap;flex-shrink:0}
 .bye-line-name{font-weight:500}
 .bye-line-tag{color:#27500A;font-weight:500;white-space:nowrap}
 .bye-line button{min-height:44px;padding:2px 12px;font-size:15px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;margin-left:auto;flex-shrink:0}
@@ -11107,7 +11109,7 @@ function buildPastResultsHtml(cls){
     }
     // BYE-WIN-001: その回戦の不戦勝を 1 行で出す。「取り消す」は、来ていない人に付いてしまったとき等の戻し口。
     if(pastByes[rr]){
-      html+='<div class="bye-line"><span class="bye-line-name">'+escapeHtml(getNameWithNo(pastByes[rr],cls))+'</span>'
+      html+='<div class="bye-line"><span class="bye-line-head">抜け番</span><span class="bye-line-name">'+escapeHtml(getNameWithNo(pastByes[rr],cls))+'</span>'
         +'<span class="bye-line-tag">□ 不戦勝（1勝）</span>'
         +'<button type="button" class="btn-danger" id="cancelbye_'+cls+'_'+rr+'">不戦勝を取り消す</button></div>';
     }
@@ -12001,19 +12003,57 @@ function calcFinal(cls){
     var C=0;for(var j=0;j<opps.length;j++){if(opps[j].won)C+=(wins[opps[j].opp]||0);}
     res.push({p:p,A:A,B:B,C:C,played:played[p.id]||0});
   }
+  // RANK-TIE-GROUP-001: A・B・C が同じ人たちを「同点グループ」としてまとめ、グループ内の対局だけで
+  //   直接対決の成績（勝ち−負け）H を出してから並べる。2 人ずつの比較（旧: headToHeadBalance を
+  //   比較関数の中で呼ぶ）は、3 人以上の同点で三すくみや一部未対局があると食い違い、並べ替えの結果が
+  //   参加者の登録順に左右されていた（同じ結果なのに順位が変わる）。H は 1 人に 1 つの数なので食い違わない。
+  //   同点が 2 人のときは従来と同じ結果（勝ち越した側が上・1勝1敗や未対局は同順位）。
+  assignTieGroupScores(res,cls);
   res.sort(function(a,b){
     if(b.A!==a.A)return b.A-a.A;
     if(b.B!==a.B)return b.B-a.B;
     if(b.C!==a.C)return b.C-a.C;
-    // A B C全て同じ場合：直接対決を全対戦行で集計して判定（#331）。
-    //   1勝1敗(split)等の同数・対戦なしは決着なし→同順位（最終くじ引き）。
-    var pid1=a.p.id,pid2=b.p.id;
-    var bal=headToHeadBalance(pid1,pid2,cls);
-    if(bal>0)return -1; // pid1(a) 勝越し→上位
-    if(bal<0)return 1;  // pid2(b) 勝越し→上位
-    return 0; // 同数(1-1等)/対戦なし→同順位（くじ引き）
+    if(b.H!==a.H)return b.H-a.H;   // グループ内の直接対決の成績が良い人が上
+    return 0;                      // ここまで同じなら同順位（くじ引き）。並びは登録順のまま（安定ソート）
   });
   return res;
+}
+
+// RANK-TIE-GROUP-001: 各行に H（同点グループ内の直接対決の 勝ち−負け）を付ける。
+//   同点グループ＝A・B・C がすべて同じ行の集まり。グループが 1 人なら H=0。
+//   対局は state.results[cls] の全回戦から、両者ともグループに居るものだけを数える（不戦勝は相手が居ないので数えない）。
+//   行そのものに H を書き込む（保存はしない。順位は毎回計算する）。
+function assignTieGroupScores(rows,cls){
+  var groups={},i,key;
+  for(i=0;i<rows.length;i++){
+    var r=rows[i];
+    if(!r||!r.p)continue;
+    r.H=0;
+    key=r.A+'|'+r.B+'|'+r.C;
+    if(!groups[key])groups[key]=[];
+    groups[key].push(r);
+  }
+  var rounds=(typeof state!=='undefined'&&state&&state.results&&state.results[cls])?state.results[cls]:[];
+  for(key in groups){
+    if(!Object.prototype.hasOwnProperty.call(groups,key))continue;
+    var g=groups[key];
+    if(g.length<2)continue;
+    var byId={};
+    for(i=0;i<g.length;i++)byId[g[i].p.id]=g[i];
+    for(var rr=0;rr<rounds.length;rr++){
+      var round=rounds[rr];
+      if(!round)continue;
+      for(var m=0;m<round.length;m++){
+        var match=round[m];
+        if(!match||!match.winner)continue;
+        var x=byId[match.p1],y=byId[match.p2];
+        if(!x||!y||x===y)continue;
+        if(match.winner===match.p1){x.H++;y.H--;}
+        else if(match.winner===match.p2){y.H++;x.H--;}
+      }
+    }
+  }
+  return rows;
 }
 
 // RANK-TIE-001: 順位決定項目（A/B/C/直接対決）が完全同点の参加者を同順位として
@@ -12027,8 +12067,10 @@ function isSameDisplayedRank(a,b,cls){
   if(a.A!==b.A)return false;
   if(a.B!==b.B)return false;
   if(a.C!==b.C)return false;
-  // #331: 直接対決を全対戦行で集計し、勝越し差があれば別順位。
-  //   1勝1敗(split)等の同数・対戦なしは決着なし＝同順位（最初の対戦行での early-return をやめる）。
+  // RANK-TIE-GROUP-001: 直接対決は「同点グループ内の成績 H」で比べる（calcFinal / computeDisplayRanks が付ける）。
+  //   H が同じなら同順位（三すくみ・全員未対局・1勝1敗 など）。
+  if(typeof a.H==='number'&&typeof b.H==='number')return a.H===b.H;
+  // H の無い行（この関数だけを単独で呼ぶ場合）は従来の 2 人比較（#331）。
   if(headToHeadBalance(a.p.id,b.p.id,cls)!==0)return false;
   return true;
 }
@@ -12044,6 +12086,10 @@ function computeDisplayRanks(finals,cls){
   var ranks=[];
   var currentRank=1;
   var currentGroup=[];
+  // RANK-TIE-GROUP-001: H の無い行が混じっていれば、ここで付ける（calcFinal の結果には既に付いている）。
+  for(var h0=0;h0<finals.length;h0++){
+    if(finals[h0]&&finals[h0].p&&typeof finals[h0].H!=='number'){assignTieGroupScores(finals,cls);break;}
+  }
   for(var i=0;i<finals.length;i++){
     var row=finals[i];
     if(i===0){
