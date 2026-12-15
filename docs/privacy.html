@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>個人情報の取り扱い — 将棋大会 運営ツール</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Hiragino Sans','Meiryo',sans-serif; color:#222; background:#fff; line-height:1.9; font-size:17px; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 24px 18px 48px; }
+  h1 { font-size: 25px; color:#1F3864; margin-bottom: 6px; }
+  .lead { color:#444; margin-bottom: 18px; }
+  .meta { color:#555; font-size:15px; margin-bottom: 22px; }
+  h2 { font-size:19px; color:#1F3864; border-bottom:2px solid #1F3864; padding-bottom:4px; margin: 28px 0 10px; }
+  p { margin: 8px 0; }
+  ul { margin: 6px 0 10px; padding-left: 1.4em; }
+  li { margin-bottom: 4px; }
+  table { border-collapse: collapse; width:100%; margin: 8px 0 12px; font-size:16px; }
+  th, td { border:1px solid #ccc; padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:#eef2f7; color:#1F3864; font-weight:600; white-space:nowrap; }
+  .box { background:#eef2f7; border:1px solid #ccc; border-radius:10px; padding:12px 16px; margin: 12px 0; }
+  .todo { background:#faeeda; border:1px solid #EF9F27; color:#633806; border-radius:6px; padding:0 6px; font-weight:700; }
+  .back { display:inline-block; margin-top:28px; color:#1F3864; font-size:16px; }
+  @media print { body{font-size:14px;} .wrap{padding:0;} .back{display:none;} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>個人情報の取り扱い</h1>
+  <p class="lead">将棋大会 運営ツール（以下「このアプリ」）が、大会に参加する方と幹事の方の情報をどう扱うかをまとめたものです。</p>
+  <p class="meta">制定日: <span class="todo">【要確認: 制定日】</span><br>運営者: <span class="todo">【要確認: 運営者の名称】</span></p>
+
+  <h2>1. このアプリが扱う情報</h2>
+  <table>
+    <tr><th>だれの情報</th><th>内容</th></tr>
+    <tr><td>大会に参加する方<br>（会員名簿に載る方）</td><td>氏名、ふりがな、会員区分（支部員・一般）、会費区分（一般・中学生以下・女性）、お住まいの市町村名、参加した大会と日付、クラス、対局の結果（勝敗・順位）</td></tr>
+    <tr><td>幹事の方</td><td>メールアドレス、氏名（表示用）、役割（オーナー・管理者・幹事・閲覧）</td></tr>
+  </table>
+  <p>次の情報は扱いません: 住所（市町村名より細かいもの）、電話番号、生年月日、お支払いに関する情報。</p>
+  <p>会費区分の「中学生以下」は、会費を計算するためだけに使います。年齢や学年そのものは記録しません。</p>
+
+  <h2>2. 何のために使うか</h2>
+  <ul>
+    <li>大会の運営（受付、組み合わせの作成、勝敗の記録、順位の計算、会費の集計）</li>
+    <li>大会の結果の記録と、幹事どうしでの共有</li>
+    <li>報告書・結果表の作成</li>
+    <li>幹事の方がログインするときの本人確認</li>
+  </ul>
+  <p>これ以外の目的には使いません。広告や宣伝のために使うこと、名簿を販売することはありません。</p>
+
+  <h2>3. どこに保存されるか</h2>
+  <table>
+    <tr><th>場所</th><th>内容</th></tr>
+    <tr><td>幹事の端末</td><td>このアプリを開いた端末（スマホ・タブレット・パソコン）のブラウザの中に、大会のデータ・会員名簿・過去の大会の記録を保存します。端末の外には自動では送られません。</td></tr>
+    <tr><td>クラウド</td><td>幹事がログインして「クラウドへ送信」などの操作をしたときに、会員名簿と大会の結果をクラウドのデータベース（Supabase 社のサービス）に保存します。ゲスト大会として行った大会の結果は、クラウドには送信されません。</td></tr>
+  </table>
+
+  <h2>4. だれが見られるか</h2>
+  <ul>
+    <li><strong>クラウドの情報</strong>は、その支部（クラブ）の幹事または閲覧者として登録され、ログインした方だけが見られます。ほかの支部の幹事は見られません。</li>
+    <li><strong>ライブ配信</strong>を幹事が開始した場合、配信用のアドレス（QRコード）を知っている方は、ログインなしで、その大会の組み合わせ・勝敗・順位を見られます。表示する名前は「姓＋番号のみ」（既定）と「氏名（ふりがな付き）」のどちらかを幹事が選びます。会員区分・会費区分・市町村名は配信されません。</li>
+    <li><strong>報告書・結果表</strong>を印刷・配布するかどうか、どこに提出するかは、支部の幹事が決めます。</li>
+  </ul>
+
+  <h2>5. 利用している外部のサービス</h2>
+  <table>
+    <tr><th>サービス</th><th>用途</th></tr>
+    <tr><td>Supabase</td><td>クラウドのデータベース、幹事のログイン（メールで届くリンクによる本人確認）</td></tr>
+    <tr><td>GitHub Pages</td><td>このアプリの画面を配信するサーバー</td></tr>
+    <tr><td>jsDelivr</td><td>クラウド機能に必要な部品の配信</td></tr>
+  </table>
+  <p>これらのサービスには、接続したときの通信の記録（IPアドレスなど）が各社の決まりに従って残ることがあります。このアプリは、アクセス解析や広告のための仕組みを入れていません。</p>
+
+  <h2>6. 第三者への提供</h2>
+  <p>ご本人の同意がある場合、または法令にもとづく場合を除いて、上記の情報を第三者に提供しません。</p>
+
+  <h2>7. 保存する期間と消し方</h2>
+  <ul>
+    <li>端末の中のデータは、幹事がアプリの「リセット」や大会履歴の削除を行うと消えます。</li>
+    <li>クラウドの情報は、大会の記録として保存を続けます。ご本人から申し出があれば、内容の確認・訂正・削除に応じます。</li>
+  </ul>
+
+  <h2>8. お問い合わせ（確認・訂正・削除の申し出）</h2>
+  <div class="box">
+    <p>ご自身の情報について、確認したい・直してほしい・消してほしいときは、次の窓口へご連絡ください。</p>
+    <p><span class="todo">【要確認: 窓口の名称と連絡先】</span></p>
+  </div>
+
+  <h2>9. この文書の変更</h2>
+  <p>内容を変えるときは、このページを更新し、アプリの「更新のお知らせ」でお知らせします。</p>
+
+  <a class="back" href="../index.html">← 運営サイトへ戻る</a>
+</div>
+</body>
+</html>
