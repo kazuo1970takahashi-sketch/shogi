@@ -32,6 +32,7 @@
 //     I14 例外（pageerror）が出る
 //     I15 居ない人が結果や組み合わせに残る（対局に関わった人を削除・クラス移動できてしまう）・受付番号が重なる・
 //         同じ会員が 2 か所に登録される
+//     I16 同じ結果なのに、参加者の登録順（並び順）で順位が変わる
 //   2 台で分担（S1〜S4）: 2 台とも送信できる／同じ運営共通キーで大会が 1 つにまとまる／読み出した成績が
 //   2 台それぞれの最終結果と一致する／統合レポートに全員が 1 回ずつ出る。
 //   リセットについては: 消えるべきものが消える／残るべきもの（参加者・他のクラス）が残る／「元に戻す」で
@@ -326,6 +327,14 @@ async function runInPage(sc) {
       if (!okRank) { viol('I5', cls, round, label + ': 順位の並びがおかしい ' + JSON.stringify(ranks)); break; }
     }
     for (var k2 = 1; k2 < fin.length; k2++) if (fin[k2].A > fin[k2 - 1].A) { viol('I5', cls, round, label + ': 勝ち数の少ない人が上に居る'); break; }
+    // I16: 順位は「参加者の並び順」で変わってはいけない（同じ結果なら、誰が先に登録されていても同じ順位）。
+    //   参加者の並びを逆にして数え直し、1 人ずつ順位を比べる（比べたあと元に戻す）。
+    var rankOf = {}; fin.forEach(function (f, ix) { rankOf[f.p.id] = ranks[ix]; });
+    state.players[cls].reverse();
+    var fin2 = calcFinal(cls), ranks2 = computeDisplayRanks(fin2, cls), diffR = [];
+    state.players[cls].reverse();
+    fin2.forEach(function (f, ix) { if (rankOf[f.p.id] !== ranks2[ix]) diffR.push(f.p.name + ' ' + rankOf[f.p.id] + '位↔' + ranks2[ix] + '位'); });
+    if (diffR.length) viol('I16', cls, round, label + ': 同じ結果なのに、参加者の並び順で順位が変わる（' + diffR.slice(0, 3).join('・') + '）');
     // I4: 暫定成績（1 人 1 枚のカード）
     var sorted = state.players[cls].slice();
     var sg = buildScoreGridHtml(cls, sorted, w, false);
