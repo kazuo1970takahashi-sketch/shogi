@@ -73,6 +73,19 @@ const seen = (pg) => pg.evaluate((k) => localStorage.getItem(k), KEY);
     await pg.click('#app-footer-notes'); await pg.mouse.click(5, 5); const c3 = !(await pg.$('#release-notes-modal'));
     await pg.click('#app-footer-notes'); await pg.click('#release-notes-title'); const c4 = !!(await pg.$('#release-notes-modal')); await pg.click('#release-notes-close');
     ok(c1 && c2 && c3 && c4, 'E2c 「✕ 閉じる」「閉じる」背景のタップで閉じ、中身のタップでは閉じない');
+    // E2d キーボード: 開いている間は裏の画面に行けない・Esc で閉じる・閉じたら元のボタンへ戻る
+    await pg.focus('#app-footer-notes'); await pg.keyboard.press('Enter');
+    const k0 = await pg.evaluate(() => ({ open: !!document.getElementById('release-notes-modal'), inert: Array.prototype.filter.call(document.body.children, (e) => e.id !== 'release-notes-modal' && e.tagName !== 'SCRIPT' && e.tagName !== 'STYLE' && !e.hasAttribute('inert')).map((e) => e.id || e.className || e.tagName) }));
+    let stayed = true; const seenIds = {};
+    for (let i = 0; i < 7; i++) { await pg.keyboard.press(i % 3 === 2 ? 'Shift+Tab' : 'Tab'); const w = await pg.evaluate(() => { const m = document.getElementById('release-notes-modal'); const a = document.activeElement; return { inside: !!m && m.contains(a), id: a && a.id }; }); if (!w.inside) stayed = false; seenIds[w.id] = 1; }
+    ok(k0.open && k0.inert.length === 0 && stayed && seenIds['release-notes-close'] && seenIds['release-notes-close-x'], 'E2d 開いている間、Tab／Shift+Tab は中の 2 つのボタンを行き来するだけで、裏の画面は操作できない（inert でない要素 ' + JSON.stringify(k0.inert) + '）');
+    // 裏のタブを Enter で押せないこと（フォーカスを無理に裏へ移そうとしても移らない）
+    const behind = await pg.evaluate(() => { const t = document.getElementById('tab-history'); t.focus(); return document.activeElement === t; });
+    await pg.keyboard.press('Escape');
+    const k1 = await pg.evaluate(() => ({ open: !!document.getElementById('release-notes-modal'), focus: document.activeElement && document.activeElement.id, inertLeft: document.querySelectorAll('body > [inert]').length }));
+    ok(!behind && !k1.open && k1.focus === 'app-footer-notes' && k1.inertLeft === 0, 'E2e 裏のボタンにはフォーカスを移せず、Esc で閉じると「更新のお知らせ」のボタンへ戻り、裏の画面は元どおり操作できる（残った inert ' + k1.inertLeft + '）');
+    await pg.click('#tab-history'); const usableAfter = await pg.evaluate(() => getComputedStyle(document.getElementById('pane-history')).display !== 'none'); await pg.click('#tab-reg');
+    ok(usableAfter, 'E2f 閉じたあと、タブの切り替えがふつうにできる');
     await pg.emulateMedia({ media: 'print' });
     const pr = await pg.evaluate(() => getComputedStyle(document.getElementById('app-footer')).display + '/' + getComputedStyle(document.getElementById('release-notice')).display);
     await pg.emulateMedia({ media: 'screen' });

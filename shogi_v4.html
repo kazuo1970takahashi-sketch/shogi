@@ -77,6 +77,19 @@ body.sb-active #app-footer,body.sb-active #release-notice{display:none!important
 #release-notice ul{margin:4px 0 8px;padding-left:1.2em}
 #release-notice .rn-actions{display:flex;gap:8px;flex-wrap:wrap}
 #release-notice .rn-actions button{min-height:44px}
+#release-notice .rn-actions .rn-plain{background:#fff}
+/* 更新のお知らせのモーダル（見た目はヘルプのモーダルに合わせる。色・文字・枠はここに集約＝インラインに置かない） */
+#release-notes-modal{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px}
+#release-notes-modal .rnm-card{background:#fff;border-radius:12px;padding:24px;max-width:480px;width:100%;max-height:85vh;overflow-y:auto}
+#release-notes-modal .rnm-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin:0 0 12px}
+#release-notes-modal .rnm-title{margin:0;font-size:16px;font-weight:500;color:#1F3864}
+#release-notes-modal .rnm-x{min-height:44px;white-space:nowrap;flex-shrink:0}
+#release-notes-modal .rnm-ver{margin:12px 0 4px;font-size:15px;font-weight:600;color:#1F3864}
+#release-notes-modal .rnm-list{margin:0 0 8px;padding-left:1.2em;font-size:15px;color:#444;line-height:1.7}
+#release-notes-modal .rnm-list li{margin-bottom:6px}
+#release-notes-modal .rnm-note{font-size:15px;color:#555;margin:8px 0 16px}
+#release-notes-modal .rnm-foot{display:flex;gap:8px;justify-content:flex-end}
+#release-notes-modal .rnm-close{background:#fff;min-height:44px}
 .btn-outline-primary{background:#fff;color:#1F3864;border:1.5px solid #1F3864} /* CLUB-PROFILE-001 (Codex P2): 新規ボタンの色・枠は class 系で定義（§1-2）。inline は layout のみ */
 /* CLUB-PROFILE-001 (Codex 2巡目 P2×2): disclosure の色は class 側（§1）、タップ目標は 44px 以上（§10.3）。 */
 .club-profile-summary{font-size:15px;color:#666;cursor:pointer;min-height:44px;display:flex;align-items:center;padding:4px 2px}
@@ -18775,36 +18788,73 @@ function renderAppFooter(){
 // 純関数: 更新のお知らせ（全部の版・新しい順）のモーダル HTML。ヘルプのモーダル（buildHelpModalHtml）と同じ見た目。
 function buildReleaseNotesModalHtml(){
   var notes=(typeof RELEASE_NOTES!=='undefined'&&Array.isArray(RELEASE_NOTES))?RELEASE_NOTES:[];
-  var html='<div style="background:#fff;border-radius:12px;padding:24px;max-width:480px;width:100%;max-height:85vh;overflow-y:auto" role="dialog" aria-modal="true" aria-labelledby="release-notes-title">';
-  html+='<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin:0 0 12px">';
-  html+='<h3 id="release-notes-title" style="margin:0;font-size:16px;font-weight:500;color:#1F3864">更新のお知らせ</h3>';
-  html+='<button type="button" id="release-notes-close-x" class="btn-sm btn-outline-primary" aria-label="更新のお知らせを閉じる" style="min-height:44px;white-space:nowrap;flex-shrink:0">✕ 閉じる</button>';
+  var html='<div class="rnm-card" role="dialog" aria-modal="true" aria-labelledby="release-notes-title">';
+  html+='<div class="rnm-head">';
+  html+='<h3 id="release-notes-title" class="rnm-title">更新のお知らせ</h3>';
+  html+='<button type="button" id="release-notes-close-x" class="btn-sm btn-outline-primary rnm-x" aria-label="更新のお知らせを閉じる">✕ 閉じる</button>';
   html+='</div>';
   for(var i=0;i<notes.length;i++){
     var r=notes[i];
     if(!r||typeof r.v!=='number'||!Array.isArray(r.items))continue;
-    html+='<h4 style="margin:12px 0 4px;font-size:15px;font-weight:600;color:#1F3864">'+escapeHtml(formatReleaseLabel(r))+(i===0?' ← いまの版':'')+'</h4>';
-    html+='<ul style="margin:0 0 8px;padding-left:1.2em;font-size:15px;color:#444;line-height:1.7">';
-    for(var j=0;j<r.items.length;j++)html+='<li style="margin-bottom:6px">'+escapeHtml(String(r.items[j]))+'</li>';
+    html+='<h4 class="rnm-ver">'+escapeHtml(formatReleaseLabel(r))+(i===0?' ← いまの版':'')+'</h4>';
+    html+='<ul class="rnm-list">';
+    for(var j=0;j<r.items.length;j++)html+='<li>'+escapeHtml(String(r.items[j]))+'</li>';
     html+='</ul>';
   }
-  html+='<div style="font-size:15px;color:#555;margin:8px 0 16px">これより前の版の変更点は、ここには載せていません。</div>';
-  html+='<div style="display:flex;gap:8px;justify-content:flex-end">';
-  html+='<button type="button" id="release-notes-close" class="btn-sm" style="background:#fff;min-height:44px">閉じる</button>';
+  html+='<div class="rnm-note">これより前の版の変更点は、ここには載せていません。</div>';
+  html+='<div class="rnm-foot">';
+  html+='<button type="button" id="release-notes-close" class="btn-sm rnm-close">閉じる</button>';
   html+='</div></div>';
   return html;
 }
+// モーダルを開いている間は、キーボードの操作を中に閉じ込める（裏の運営画面のボタンを Tab＋Enter で押せないようにする）。
+//   やり方は一括編集のモーダル（openBulkEditModalDialog）と同じ: 裏側を inert にし、Tab を中で巡回させ、Esc で閉じる。
+//   閉じたら、開く前にフォーカスがあった要素（＝「更新のお知らせ」のボタン）へ戻す。
+var _releaseNotesInerted=[];
+var _releaseNotesOpener=null;
+function _releaseNotesFocusable(modal){
+  var out=[], els=modal.querySelectorAll('button,a[href],input,select,textarea,[tabindex]');
+  for(var i=0;i<els.length;i++){ if(!els[i].disabled&&els[i].getAttribute('tabindex')!=='-1')out.push(els[i]); }
+  return out;
+}
+function _releaseNotesKeydown(e){
+  var modal=document.getElementById('release-notes-modal');
+  if(!modal){ closeReleaseNotesModal(); return; }   // 別の経路で DOM だけ消えたときの後始末
+  var k=e.keyCode||e.which;
+  if(k===27){ if(e.preventDefault)e.preventDefault(); closeReleaseNotesModal(); return; }
+  if(k!==9)return;
+  var items=_releaseNotesFocusable(modal);
+  if(!items.length)return;
+  var first=items[0], last=items[items.length-1], a=document.activeElement;
+  if(!modal.contains(a)){ if(e.preventDefault)e.preventDefault(); try{first.focus();}catch(err){} return; }
+  if(e.shiftKey&&a===first){ if(e.preventDefault)e.preventDefault(); try{last.focus();}catch(err){} }
+  else if(!e.shiftKey&&a===last){ if(e.preventDefault)e.preventDefault(); try{first.focus();}catch(err){} }
+}
+// 閉じ口は 1 本（DOM を消すだけだと inert と keydown が残る）。何度呼んでもよい。
 function closeReleaseNotesModal(){
   var m=document.getElementById('release-notes-modal');
   if(m&&m.remove)m.remove();
+  try{ document.removeEventListener('keydown',_releaseNotesKeydown,true); }catch(e){}
+  for(var i=0;i<_releaseNotesInerted.length;i++){ try{ _releaseNotesInerted[i].removeAttribute('inert'); }catch(e2){} }
+  _releaseNotesInerted=[];
+  var op=_releaseNotesOpener; _releaseNotesOpener=null;
+  if(op&&op.focus&&document.body.contains(op)){ try{ op.focus(); }catch(e3){} }
 }
 function openReleaseNotesModal(){
   closeReleaseNotesModal();
+  _releaseNotesOpener=document.activeElement||null;
   var modal=document.createElement('div');
   modal.id='release-notes-modal';
-  modal.style.cssText='position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
   modal.innerHTML=buildReleaseNotesModalHtml();
   document.body.appendChild(modal);
+  var kids=document.body.children;
+  for(var i=0;i<kids.length;i++){
+    var el=kids[i];
+    if(el===modal)continue;
+    if(el.hasAttribute&&el.hasAttribute('inert'))continue;   // 元から inert のものは触らない
+    try{ el.setAttribute('inert',''); _releaseNotesInerted.push(el); }catch(e){}
+  }
+  try{ document.addEventListener('keydown',_releaseNotesKeydown,true); }catch(e){}
   var c1=document.getElementById('release-notes-close'); if(c1)c1.addEventListener('click',closeReleaseNotesModal);
   var c2=document.getElementById('release-notes-close-x'); if(c2)c2.addEventListener('click',closeReleaseNotesModal);
   modal.addEventListener('click',function(e){ if(e&&e.target===modal)closeReleaseNotesModal(); });
@@ -18848,7 +18898,7 @@ function buildReleaseNoticeHtml(rel){
   if(n>max)h+='<li>ほか '+(n-max)+' 件</li>';
   h+='</ul><div class="rn-actions">';
   h+='<button type="button" id="release-notice-more" class="btn-sm btn-outline-primary">くわしく見る</button>';
-  h+='<button type="button" id="release-notice-close" class="btn-sm" style="background:#fff">閉じる</button>';
+  h+='<button type="button" id="release-notice-close" class="btn-sm rn-plain">閉じる</button>';
   h+='</div>';
   return h;
 }

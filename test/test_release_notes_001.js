@@ -68,6 +68,9 @@ ok((nh.match(/<li>/g)||[]).length===4&&nh.indexOf('ほか 2 件')>=0,'H6 お知�
 ok((C.buildReleaseNoticeHtml({v:1,date:'',items:['a','b','c']}).match(/<li>/g)||[]).length===3,'H7 ちょうど 3 行なら「ほか」は出ない');
 ok(nh.indexOf('id="release-notice-more"')>=0&&nh.indexOf('id="release-notice-close"')>=0&&nh.indexOf('新しい版になりました')>=0,'H8 帯に見出し・「くわしく見る」「閉じる」');
 ok(C.buildReleaseNoticeHtml(null)==='','H9 版が無ければ空');
+ok(modal.indexOf('style=')<0&&nh.indexOf('style=')<0&&foot.indexOf('style=')<0,'H10 モーダル・帯・最下部の HTML にインラインの style を置かない（色・文字・枠は CSS のクラスに集約）');
+const RAWH=require('fs').readFileSync(require('path').resolve(ROOT,target),'utf8');
+ok(/#release-notes-modal \.rnm-card\{/.test(RAWH)&&/#release-notes-modal \.rnm-list\{/.test(RAWH),'H11 モーダルの見た目のクラスが CSS に定義されている');
 
 // ---- C. 断片との突き合わせ（2026-12-16 以降の断片）----
 function checkFragments(dir,notes){
