@@ -71,3 +71,16 @@ bash scripts/changelog_merge.sh
 
 この方式に変えたのは**今後の追記方法だけ**。すでに `docs/CHANGELOG.md` に書かれている
 履歴は 1 行も動かしていない。
+
+### 「マニュアル:」の行を必ず書く（MANUAL-WITH-CHANGE-001・2026-12-16 以降の断片）
+
+アプリを変えたら、マニュアルも**同じ PR で**直す。断片には、どこを直したかを 1 行で書く。行頭から `マニュアル:` で始める。
+
+```
+マニュアル: manual_first_time 第4章・manual_print §6・manual_sp 2
+```
+
+- 名前は `manual_first_time`・`manual_print`・`manual_sp`・`install_guide`・`ヘルプ`（アプリ内）・`運営サイト`（index.html）・`privacy`・`terms` のどれかを含める。
+- 直す必要が無いとき（テストだけ・内部の整理だけ）は、理由を（ ）で添えて `マニュアル: 変更なし（テストだけの変更）` と書く。
+- 画面が変わったら、画面写真も撮り直す: `node scripts/manual_shots.js` → `python3 scripts/manual_shots_embed.py`。版（RELEASE_NOTES の先頭）を上げたときは必ず撮り直す（写真の版が違うとテストが赤になる）。
+- 確かめるのは `test/test_manual_with_change_001.js`。
