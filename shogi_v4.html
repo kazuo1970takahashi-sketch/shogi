@@ -12721,6 +12721,13 @@ function loadCloudDeps(){
 // U-1 (UX-P1 / #343): クラウド結果 status の種別判定（純関数・キーワード分類）。
 //   成功/失敗/警告(⚠)/案内/送信中 を分け、applyCloudStatus が色クラスを当てる。
 //   優先順: err(失敗/エラー) > warn(⚠) > ok(送信/取得しました) > pending(…中) > info。
+// CLOUD-EXPORT-001: クラウドには自動の控えが無いので、送信のたびに書き出しを案内する（書き出すボタンはクラウド管理の幹事管理にある）。
+var CLOUD_EXPORT_NUDGE='　クラウドの控えは「クラウド管理」→「幹事管理」で書き出せます（オーナー・管理者）。';
+function appendCloudExportNudge(base,warn){
+  var s=String(base==null?'':base);
+  if(warn||s.indexOf('\u26a0')>=0)return s;
+  return s+CLOUD_EXPORT_NUDGE;
+}
 function classifyCloudStatusKind(msg){
   var s=(msg==null)?'':String(msg);
   if(s==='')return 'none';
@@ -13806,6 +13813,8 @@ function sendTournamentToCloud(setStatus){
                 if(c.skipped)base+=_unlinkedSkippedNote(c.skipped);
                 if(_attrRes&&_attrRes.note)base+=_attrRes.note;   // #853: 属性を読めなかった送信は黙らない
                 if(res.warn){ base='⚠ 一部の結果を送信できませんでした：未解決 '+(c.unresolved||0)+' 名。'+base+' 支部マスタへ紐付けてから再送してください（冪等・運営は続行できます）'; }
+                // CLOUD-EXPORT-001: 送信がそのまま済んだときだけ、控えの書き出しを 1 行で案内する（⚠ があるときはそちらを優先して足さない）。
+                base=appendCloudExportNudge(base,!!res.warn);
                 setStatus(base);
                 // SAVE-STATUS-BAR-001: クラウド送信成功（res.ok・warn 含む＝送信自体は実行済み）の時刻を記録（fail-soft）。
                 markSaveStatus('cloud');
@@ -18699,7 +18708,8 @@ var RELEASE_NOTES=[
   { v:164, date:'', items:[
     '画面のいちばん下に、いま使っている版の番号を表示するようにしました。',
     '版の番号を押すと、これまでの変更点（更新のお知らせ）を読めます。',
-    '「個人情報の取り扱い」と「利用規約」を、画面のいちばん下から読めるようにしました。'
+    '「個人情報の取り扱い」と「利用規約」を、画面のいちばん下から読めるようにしました。',
+    'クラウド管理の「幹事管理」に、クラウドのデータを書き出すボタンを付けました（オーナー・管理者）。クラウドのデータが消えたときに戻すための控えです。'
   ]},
   { v:163, date:'2026-12-16', items:[
     '開催日を「参加者登録」タブの「大会の設定」で入力できるようにしました。開催日が今日と違うまま始めようとすると、お知らせが出ます。',
