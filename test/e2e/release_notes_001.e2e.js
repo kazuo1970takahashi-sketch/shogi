@@ -128,6 +128,17 @@ const seen = (pg) => pg.evaluate((k) => localStorage.getItem(k), KEY);
     const sb = await pg.evaluate(() => { document.body.classList.add('sb-active'); const r = getComputedStyle(document.getElementById('app-footer')).display; document.body.classList.remove('sb-active'); return r + '/' + getComputedStyle(document.getElementById('app-footer')).display; });
     ok(/^none\/(?!none)/.test(sb), 'E6c 星取表を重ねて表示している間は最下部の行を隠し、閉じると戻る（' + sb + '）');
     await ctx.close();
+    // ---- E8: 個人情報の取り扱い・利用規約のページ（ファイルで開いたときだけ。URL 指定のときは配信側で確かめる）----
+    if (TARGET.startsWith('file://')) {
+      const c8 = await browser.newContext({ viewport: { width: 375, height: 812 }, locale: 'ja-JP' });
+      const p8 = await c8.newPage();
+      for (const f of ['privacy', 'terms']) {
+        await p8.goto(TARGET.replace(/[^/]+$/, '') + 'docs/' + f + '.html');
+        const r = await p8.evaluate(() => ({ overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, min: Math.min.apply(null, Array.prototype.filter.call(document.querySelectorAll('body *'), (e) => e.children.length === 0 && e.textContent.trim()).map((e) => parseFloat(getComputedStyle(e).fontSize))), h1: (document.querySelector('h1') || {}).textContent, back: !!document.querySelector('a.back[href="../index.html"]'), mail: document.querySelectorAll('a[href^="mailto:"]').length }));
+        ok(r.overflow <= 0 && r.min >= 15 && !!r.h1 && r.back && r.mail >= 1, 'E8 docs/' + f + '.html: 幅 375px ではみ出さず・文字 15px 以上・窓口の連絡先と戻るリンクがある（はみ出し ' + r.overflow + 'px・最小 ' + r.min + 'px）');
+      }
+      await c8.close();
+    }
   } finally { await browser.close(); }
   console.log('RELEASE-NOTES-001 e2e: ' + pass + ' PASS / ' + fail + ' FAIL');
   process.exit(fail ? 1 : 0);
