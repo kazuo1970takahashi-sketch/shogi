@@ -84,6 +84,7 @@ const done = [];
   // ---- 第3章 大会の設定（開催日）----
   await pg.evaluate(() => { document.getElementById('reg-setup-details').open = true; });
   await shot('setup_date', { sel: ['#reg-setup-details'], frame: ['#inp-setup-date'], maxHeight: 520 });
+  await shot('setup_rounds', { sel: ['#class-manager-section', '#rounds-config-section'], frame: ['#inp-rounds'] });
   await pg.evaluate(() => { document.getElementById('reg-setup-details').open = false; });
 
   // ---- 第3章 手入力 ----
