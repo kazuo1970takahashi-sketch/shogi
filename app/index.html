@@ -134,6 +134,10 @@
     #standingsControls { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:6px 0 2px; }
     #standingsControls label { display:inline; margin:0; font-size:12px; color:#556; }
     #standingsControls select { width:auto; max-width:100%; padding:6px 8px; font-size:14px; }
+    /* CLOUD-EXPORT-001: クラウドのデータの書き出し（幹事管理・オーナー/管理者のみ） */
+    #exportPanel button { min-height: 44px; }
+    #exportSaveBtn[hidden] { display: none; }
+    #exportPanel .muted, #exportPanel .msg { font-size: 15px; }
     #importPanel summary { cursor:pointer; font-size:14px; font-weight:600; color:var(--primary); padding:2px 0; }
     #importPanel details[open] summary { margin-bottom:6px; }
     /* APP-UX-004A (作者依頼 2026-07-03): 大会結果を当日アプリの順位表と同型に（sb-* は当日 shogi_v4 の
@@ -199,7 +203,7 @@
   <!-- Supabase JS（UMD・global `supabase` を生やす）。publishable key + URL のみ使用。 -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.108.2/dist/umd/supabase.js" integrity="sha384-nD3dwv4+ZqdYnmZKe/249ImlV04om7xTCcsoSeQYI+RO+XlKPoqAWaJR1M5SJH9p" crossorigin="anonymous"></script>
   <!-- cache-bust: app/auth.js 変更時に ?v=N をバンプ（app/ は cache-bust が無く旧 JS を握る問題の対策・#343）-->
-  <script src="auth.js?v=47"></script>
+  <script src="auth.js?v=48"></script>
   <script>
     document.addEventListener('DOMContentLoaded', function () {
       try { window.ShogiAuth.boot(); }
