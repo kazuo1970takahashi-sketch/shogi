@@ -14012,6 +14012,23 @@ function _resultsRankBadgeHtml(rank){
   return rank===1?'<span class="badge b1">1位</span>':rank===2?'<span class="badge b2">2位</span>':rank===3?'<span class="badge b3">3位</span>':rank+'位';
 }
 
+// RESULT-CARD-OPP-NAME-001 (作者裁定 2026-12-16): スマホ用カードの回戦のマスに出す、対戦相手の名前。
+//   マスは幅が狭く、氏名は 2 行になる。これまでは <ruby>（ふりがな付き）を 1 つで出していたので、姓の途中で折れ（「長谷／川 勇気」）、
+//   ふりがなも文字数の割合で 2 行に分かれて、漢字と読みが合わなくなっていた。
+//   ふりがなは空白を除いて保存している（normalizeYomi）ので、姓と名のどこで読みが分かれるかは分からない＝ふりがなを正しく 2 行に分ける方法が無い。
+//   決めたこと: このマスではふりがなを出さない。番号・姓・名（＋相手の勝数）を 1 行ずつにし、姓と名の間（氏名の空白）でだけ改行する。
+//     相手の読みは、その相手自身のカードの上部（ふりがな付き）で確認できる。パソコン用の表（buildResultsRoundCellDesktopHtml）は変えない。
+//   氏名に空白が無いときは、番号の行と氏名の行の 2 行。1 つの部分がマスより長いときは、切らずにその中で折り返す（nowrap にしない）。
+function buildResultsOppNameMobileHtml(oppId, cls, oppWins){
+  var d=_resolvePlayerDisplay(oppId,cls);
+  var parts=String(d.name==null?'':d.name).replace(/^[\s\u3000]+|[\s\u3000]+$/g,'').split(/[\s\u3000]+/);
+  var h='<span class="rc-opp-no" style="display:block">'+escapeHtml(d.entryNo)+'</span>';
+  for(var i=0;i<parts.length;i++){
+    h+='<span class="rc-opp-part" style="display:block">'+escapeHtml(parts[i])+(i===parts.length-1?'('+oppWins+')':'')+'</span>';
+  }
+  return h;
+}
+
 // 1ラウンド分のセル(スマホ用カード形式)
 function buildResultsRoundCellMobileHtml(cls, playerId, roundIdx, wins){
   var core=_buildResultsRoundCellCore(cls, playerId, roundIdx, wins);
@@ -14028,7 +14045,7 @@ function buildResultsRoundCellMobileHtml(cls, playerId, roundIdx, wins){
   return '<div style="background:#fff;border:1px solid #ddd;border-radius:6px;padding:4px 2px;font-size:15px;text-align:center;flex:1;min-width:0;overflow:hidden">'
     +'<div style="color:#888;font-size:15px;margin-bottom:2px">'+(roundIdx+1)+'回戦</div>'
     +'<div style="font-weight:bold;color:'+markColor+';font-size:16px;line-height:1">'+core.markStr+'</div>'
-    +'<div style="color:#555;font-size:15px;margin-top:2px">'+nameWithNoRubyHtml(core.oppId,cls)+'('+core.oppWins+')</div>'
+    +'<div style="color:#555;font-size:15px;margin-top:2px;line-height:1.35">'+buildResultsOppNameMobileHtml(core.oppId,cls,core.oppWins)+'</div>'
     +'</div>';
 }
 
@@ -18742,7 +18759,8 @@ var RELEASE_NOTES=[
     '版の番号を押すと、これまでの変更点（更新のお知らせ）を読めます。',
     '「個人情報の取り扱い」と「利用規約」を、画面のいちばん下から読めるようにしました。',
     'クラウド管理の「幹事管理」に、クラウドのデータを書き出すボタンを付けました（オーナー・管理者）。クラウドのデータが消えたときに戻すための控えです。',
-    'マニュアル（はじめての運営マニュアル・当日マニュアル）を、いまのアプリに合わせて直しました。画面写真もすべて撮り直しています。'
+    'マニュアル（はじめての運営マニュアル・当日マニュアル）を、いまのアプリに合わせて直しました。画面写真もすべて撮り直しています。',
+    '画面の細かいずれを直しました（見出しとボタンの高さ、対局管理のクラスの箱、スマホの最終結果での対戦相手の名前の折り返し）。'
   ]},
   { v:163, date:'2026-12-16', items:[
     '開催日を「参加者登録」タブの「大会の設定」で入力できるようにしました。開催日が今日と違うまま始めようとすると、お知らせが出ます。',

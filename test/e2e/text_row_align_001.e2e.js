@@ -5,6 +5,7 @@
 //   探すもの（横に並べる行＝flex の横並び・grid の中で）:
 //     文字 = 3 階層までの、文字の大きさと書体が同じ要素どうしで、文字の縦の中心が 0.3〜6px ずれているもの
 //     部品 = 行の直下に並ぶボタン・入力欄・選択欄・リンクで、高さか縦の中心が 0.5〜8px ずれているもの
+//     ふりがな = ふりがな付きの氏名（<ruby>）が 2 行以上に折れているもの（ふりがなが漢字と合わなくなる）
 //   見る画面: 下の「通った画面」に全部出す。1 つでも開けなければ失敗にする（黙って飛ばさない）。幅 1000px と 375px。
 //   保証しないこと:
 //     ・行として組まれていない（flex・grid でない）並びのずれ／文字の大きさが違う要素どうしの見た目
@@ -58,10 +59,18 @@ const SCAN = () => {
       if ((dh >= 0.5 && dh <= 8) || (dc >= 0.5 && dc <= 8)) out.push({ kind: '部品', d: '高さの差 ' + dh.toFixed(1) + 'px・中心の差 ' + dc.toFixed(1) + 'px', a: label(a.c) + '[' + a.r.height.toFixed(1) + ']', b: label(b.c) + '[' + b.r.height.toFixed(1) + ']', key: name(a.c) + '|' + name(b.c), box: box(a.r, b.r) });
     }
   });
+  // ふりがな = <ruby>（ふりがな付きの氏名）が 2 行以上に折れているもの。折れると、ふりがなが文字数の割合で分かれて漢字と合わなくなる。
+  document.querySelectorAll('ruby').forEach((rb) => {
+    if (!vis(rb)) return;
+    const base = [...rb.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim())[0]; if (!base) return;
+    const g = document.createRange(); g.selectNodeContents(base);
+    const tops = {}; [...g.getClientRects()].forEach((r) => { if (r.width > 1) tops[Math.round(r.top)] = 1; });
+    if (Object.keys(tops).length > 1) { const r = rb.getBoundingClientRect(); const host = rb.closest('[id]'); out.push({ kind: 'ふりがな', d: Object.keys(tops).length + ' 行に折れている', a: 'RUBY:' + rb.textContent.trim().slice(0, 14), b: '（' + (host ? '#' + host.id : '') + '）', key: 'ruby|' + (host ? host.id.replace(/[0-9]+/g, 'N') : '') + '|' + (rb.parentNode.className || rb.parentNode.tagName), box: { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height } }); }
+  });
   return out;
 };
 
-const NAMES = [['山田 太郎', 'やまだ たろう', 'A'], ['鈴木 一郎', 'すずき いちろう', 'A'], ['佐藤 花子', 'さとう はなこ', 'A'], ['田中 次郎', 'たなか じろう', 'A'], ['高橋 三郎', 'たかはし さぶろう', 'B'], ['伊藤 さくら', 'いとう さくら', 'B'], ['渡辺 健', 'わたなべ けん', 'B'], ['中村 勇気', 'なかむら ゆうき', 'B'], ['小林 誠', 'こばやし まこと', 'B']];
+const NAMES = [['山田 太郎', 'やまだ たろう', 'A'], ['鈴木 一郎', 'すずき いちろう', 'A'], ['佐藤 花子', 'さとう はなこ', 'A'], ['田中 次郎', 'たなか じろう', 'A'], ['高橋 三郎', 'たかはし さぶろう', 'B'], ['伊藤 さくら', 'いとう さくら', 'B'], ['渡辺 健', 'わたなべ けん', 'B'], ['長谷川 勇気', 'はせがわ ゆうき', 'B'], ['小林 誠', 'こばやし まこと', 'B']];
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined, args: ['--lang=ja-JP'] });
@@ -155,7 +164,7 @@ const NAMES = [['山田 太郎', 'やまだ たろう', 'A'], ['鈴木 一郎', 
   allowed.forEach((f) => console.log('  （対象外）' + f.where + ' | ' + f.x.a + ' | ' + f.x.b + ' — ' + f.allow));
   let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL: ' + m); } };
   ok(visited.length >= 2 * 55 && visited.filter((v) => v.indexOf('1000 ') === 0).length === visited.filter((v) => v.indexOf('375 ') === 0).length, 'A1 画面を黙って飛ばしていない（' + visited.length + ' 個・幅 2 通り）');
-  ok(real.length === 0, 'A2 同じ行の文字・操作部品の高さのずれ 0 件（実際 ' + real.length + ' 件）');
+  ok(real.length === 0, 'A2 同じ行の文字・操作部品の高さのずれ、ふりがなの折れ 0 件（実際 ' + real.length + ' 件）');
   console.log('  TEXT-ROW-ALIGN-001 e2e: ' + pass + ' PASS / ' + fail + ' FAIL');
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('  ✗ FAIL: ' + String(e && e.message || e)); console.log('  TEXT-ROW-ALIGN-001 e2e: 0 PASS / 1 FAIL'); process.exit(1); });
