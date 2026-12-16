@@ -11486,16 +11486,22 @@ function buildClassActionBarHtml(cls){
     //   「全員」は全クラスではなく、そのクラス内全員の意味。startTournamentForClass(cls) は当該クラスのみ開始する。
     //   START-FRP-UX-001: 主導線として full-size btn-primary にする（btn-sm を外す）。
     //   START-FRP-UX-003: 部分開始ボタンと縦積みで幅を揃える＝全幅(width:100%)。box-sizing:border-box はグローバル。
+    // CLASS-START-ALIGN-001: 「全員で開始」の段（ボタン＋注記、または開始できない理由の案内）を 1 つの枠 .class-start-slot に入れる。
+    //   枠の高さは equalizeClassStartSlots() が、横に並ぶクラスどうしでそろえる（その下の「部分開始」や見出しの高さが、クラスごとにずれないように）。
+    html+='<div class="class-start-slot" style="flex-basis:100%;display:flex;gap:8px;align-items:center;align-content:flex-start;flex-wrap:wrap">';
     html+='<button type="button" class="btn-primary" id="startBtnClass_'+escapeHtml(cls)+'" style="width:100%">'+escapeHtml(className)+'全員で1局目を開始</button>';
     html+='<span style="font-size:15px;color:#888">※このクラス内の全員で開始します（他クラスは開始しません）</span>';
+    html+='</div>';
   } else if(players.length>=1){
     // START-FRP-UX-002: 未開始だが「全員で1局目を開始」が出せない理由と対処を明示する（黙って消さない）。
     //   条件は上の分岐(players>=2 かつ偶数)の補集合＝奇数(>=3) または 1名。id/文言/開始導線は不変・案内div の純追加。
+    html+='<div class="class-start-slot" style="flex-basis:100%;display:flex;gap:8px;align-items:center;align-content:flex-start;flex-wrap:wrap">';
     if(players.length===1){
       html+='<div class="class-start-note" style="flex-basis:100%;font-size:15px;color:#7a5a00;background:#fff8e1;border:1px solid #ffe08a;border-radius:6px;padding:6px 10px">まだ1名です。もう1名到着すると「全員で1局目を開始」が使えます。下の「部分開始」でも始められます。</div>';
     } else {
       html+='<div class="class-start-note" style="flex-basis:100%;font-size:15px;color:#7a5a00;background:#fff8e1;border:1px solid #ffe08a;border-radius:6px;padding:6px 10px">奇数（'+players.length+'名）のため「'+escapeHtml(className)+'全員で1局目を開始」は表示されません。1名調整して偶数にするか、下の「部分開始」で来ている人から始められます。</div>';
     }
+    html+='</div>';
   }
   // FRP-IMPL-002/003 (FRP-DESIGN-002 §2.3 / §8): 未開始かつ参加者1名以上なら「部分開始」導線を併置。
   //   既存の一括開始(startBtnClass_「全員で1局目を開始」)とは別 id・別導線（偶数/奇数を問わず出す＝奇数でも来た人から開始可）。
@@ -11508,6 +11514,31 @@ function buildClassActionBarHtml(cls){
   }
   html+='</div>';
   return html;
+}
+
+// CLASS-START-ALIGN-001 (作者指摘 2026-12-16): 対局管理の開始前、横に並ぶクラスの箱で「全員で開始」の段の高さをそろえる。
+//   偶数のクラスは「ボタン＋注記」、奇数のクラスは「開始できない理由の案内」で、文の量が違う。そのままだと、
+//   その下の「このクラスを部分開始」と「○クラス」の見出しが、箱ごとに数ピクセルずれる。
+//   やること: 同じ高さに並んでいる枠（.class-start-slot）どうしで、いちばん高いものに min-height を合わせる。
+//   縦に並ぶ幅（スマホ）では枠の上端が違うので何もしない。描画のたびに測り直す（先に解除してから測る）。
+//   見た目だけの処理で、状態（state）にも保存にも触らない。
+function equalizeClassStartSlots(){
+  var grid=document.getElementById('pane-tournament-grid');
+  if(!grid||!grid.querySelectorAll)return;
+  var slots=grid.querySelectorAll('.class-start-slot'),i,rows={},key,r;
+  for(i=0;i<slots.length;i++)slots[i].style.minHeight='';
+  for(i=0;i<slots.length;i++){
+    r=slots[i].getBoundingClientRect();
+    if(!(r.width>0&&r.height>0))continue;   // 見えていない（別のタブ）ときは測らない
+    key=String(Math.round(r.top));
+    if(!rows[key])rows[key]={max:0,list:[]};
+    rows[key].list.push(slots[i]);
+    if(r.height>rows[key].max)rows[key].max=r.height;
+  }
+  for(key in rows){
+    if(!Object.prototype.hasOwnProperty.call(rows,key)||rows[key].list.length<2)continue;
+    for(i=0;i<rows[key].list.length;i++)rows[key].list[i].style.minHeight=Math.ceil(rows[key].max)+'px';
+  }
 }
 
 // ROUND-CLASS-START-004b: class action bar の click handler を bind する。
@@ -18781,7 +18812,7 @@ var _appFooterSpaceBound=false;
 function bindAppFooterSpace(){
   if(_appFooterSpaceBound)return;
   _appFooterSpaceBound=true;
-  var later=function(){ setTimeout(adjustAppFooterSpace,0); };
+  var later=function(){ setTimeout(function(){ adjustAppFooterSpace(); equalizeClassStartSlots(); },0); };
   // タブの切り替えも、帯が出る・消える操作も、すべてタップが起点なので、タップのあとに測り直す。
   document.addEventListener('click',later);
   window.addEventListener('resize',later);
