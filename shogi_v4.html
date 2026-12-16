@@ -10243,6 +10243,17 @@ function generatePairing(cls){
       if(!inRound272[players[so].id])sitOutCount[players[so].id]++;
     }
   }
+  // BYE-COUNT-FIRST-001（作者裁定 2026-12-16）: 抜け番の順番は、まず「実際に不戦勝をもらった回数」で決める。
+  //   sitOut は「その回戦の記録に居ない回数」なので、途中参加の人は参加前の回戦ぶんも数に入る。これだけで決めると、
+  //   不戦勝 0 回の途中参加者より先に、すでに 1 回もらった人が 2 回目の不戦勝になった（Codex 指摘・実行して確認）。
+  //   スイス式の一般的な決まり（すでに不戦勝をもらった人には、もう一度付けない）に合わせ、
+  //   不戦勝の回数（少ない順）→ sitOut（少ない順）の 2 段で並べる。同じ値の人だけを 1 つの層にする。
+  //   不戦勝の回数が同じ人どうしでは従来どおり（途中参加の人は sitOut が大きいので後ろ＝先に対局に入る）。
+  var byeCountBcf=getByeCounts(cls);
+  var waitKeyBcf={};
+  for(var wk=0;wk<players.length;wk++){
+    waitKeyBcf[players[wk].id]=(byeCountBcf[players[wk].id]||0)*1000+(sitOutCount[players[wk].id]||0);
+  }
 
   // 勝ち数降順ソート後、全体を完全ランダムにシャッフル（勝ち数順は維持）
   var sorted=players.slice().sort(function(a,b){return (wins[b.id]||0)-(wins[a.id]||0);});
@@ -10334,8 +10345,8 @@ function generatePairing(cls){
     var waiterOrder272=[];
     for(var wo=0;wo<sorted.length;wo++)waiterOrder272.push(wo);
     waiterOrder272.sort(function(a,b){
-      var sa=sitOutCount[sorted[a].id]||0,sb=sitOutCount[sorted[b].id]||0;
-      if(sa!==sb)return sa-sb;                 // sitOut が少ない選手を先に待機（待機回数を均す＝ローテーション）
+      var sa=waitKeyBcf[sorted[a].id]||0,sb=waitKeyBcf[sorted[b].id]||0;
+      if(sa!==sb)return sa-sb;                 // 不戦勝の回数 → sitOut が少ない選手を先に待機（BYE-COUNT-FIRST-001）
       var wa=wins[sorted[a].id]||0,wb=wins[sorted[b].id]||0;
       if(wa!==wb)return wa-wb;                 // 勝ち数が少ない選手を先に待機（従来意図）
       return a-b;                              // 同値は sorted の既存シャッフル順（実質ランダム）
@@ -10347,9 +10358,9 @@ function generatePairing(cls){
     var paired272=false;
     var tierStart272=0;
     while(!paired272&&tierStart272<waiterOrder272.length){
-      var tierSit272=sitOutCount[sorted[waiterOrder272[tierStart272]].id]||0;
+      var tierSit272=waitKeyBcf[sorted[waiterOrder272[tierStart272]].id]||0;
       var tierEnd272=tierStart272;
-      while(tierEnd272<waiterOrder272.length&&(sitOutCount[sorted[waiterOrder272[tierEnd272]].id]||0)===tierSit272)tierEnd272++;
+      while(tierEnd272<waiterOrder272.length&&(waitKeyBcf[sorted[waiterOrder272[tierEnd272]].id]||0)===tierSit272)tierEnd272++;
       for(var pw1=tierStart272;pw1<tierEnd272;pw1++){          // ①この層で、再戦なしで完全成立する待機を優先
         if(tryPairing272(waiterOrder272[pw1],false)){paired272=true;break;}
       }
@@ -18769,7 +18780,8 @@ var RELEASE_NOTES=[
     '「個人情報の取り扱い」と「利用規約」を、画面のいちばん下から読めるようにしました。',
     'クラウド管理の「幹事管理」に、クラウドのデータを書き出すボタンを付けました（オーナー・管理者）。クラウドのデータが消えたときに戻すための控えです。',
     'マニュアル（はじめての運営マニュアル・当日マニュアル）を、いまのアプリに合わせて直しました。画面写真もすべて撮り直しています。',
-    '画面の細かいずれを直しました（見出しとボタンの高さ、対局管理のクラスの箱、最終結果での名前とふりがなの折り返し）。'
+    '画面の細かいずれを直しました（見出しとボタンの高さ、対局管理のクラスの箱、最終結果での名前とふりがなの折り返し）。',
+    '途中から参加した人がいるときも、抜け番（不戦勝）は、組み合わせを作る時点で、まだ不戦勝をもらっていない人から選ぶようにしました。'
   ]},
   { v:163, date:'2026-12-16', items:[
     '開催日を「参加者登録」タブの「大会の設定」で入力できるようにしました。開催日が今日と違うまま始めようとすると、お知らせが出ます。',
