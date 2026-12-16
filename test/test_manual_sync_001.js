@@ -79,19 +79,23 @@ ok(PR.indexOf('危険な操作')>=0,'A3-2 manual_print にリセットの置き�
 // ---- B. 逆照合: マニュアルの <span class="btn">…</span> が実UIに存在すること
 //      〇/○ は回戦数・クラス名のプレースホルダとして許容（最長チャンクで照合）。
 function btnLabels(doc){
-  const out=[];const re=/<span class="btn">([^<]+)<\/span>/g;let m;
+  const out=[];const re=/<span class="btn(?: green| danger)?">([^<]+)<\/span>/g;let m;
   while((m=re.exec(doc))!==null)out.push(m[1].trim());
   return out;
 }
+// MANUAL-SYNC-002 (2026-12-16): クラウド管理（app/auth.js）のボタンもマニュアルに載るので、実UIの範囲に含める。
+//   「はじめての運営マニュアル」（docs/manual_first_time.html）も同じ検査にかける（それまで対象外で、古い記述が残っていた）。
+const APP_UI=RAW+'\n'+fs.readFileSync(path.join(root,'app','auth.js'),'utf8');
+const FT=fs.readFileSync(path.join(root,'docs','manual_first_time.html'),'utf8').replace(/src="data:[^"]*"/g,'');
 function inApp(label){
-  if(RAW.indexOf(label)>=0)return true;
+  if(APP_UI.indexOf(label)>=0)return true;
   // 「〇クラス…」「○回戦 …」= クラス名/回戦数のプレースホルダ（アプリ側は実名・実数を埋める）
   const chunks=label.split(/[〇○](?:クラス)?/).map(s=>s.trim()).filter(s=>s.length>=3);
   if(chunks.length===0)return false;
   const longest=chunks.sort((a,b)=>b.length-a.length)[0];
-  return RAW.indexOf(longest)>=0;
+  return APP_UI.indexOf(longest)>=0;
 }
-BOTH.forEach(([name,doc])=>{
+BOTH.concat([['manual_first_time',FT]]).forEach(([name,doc])=>{
   const labels=btnLabels(doc);
   ok(labels.length>0,'B0 '+name+' に btn 表記があること');
   const stale=labels.filter(l=>!inApp(l));

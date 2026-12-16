@@ -141,6 +141,17 @@ const seen = (pg) => pg.evaluate((k) => localStorage.getItem(k), KEY);
     const sb = await pg.evaluate(() => { document.body.classList.add('sb-active'); const r = getComputedStyle(document.getElementById('app-footer')).display; document.body.classList.remove('sb-active'); return r + '/' + getComputedStyle(document.getElementById('app-footer')).display; });
     ok(/^none\/(?!none)/.test(sb), 'E6c 星取表を重ねて表示している間は最下部の行を隠し、閉じると戻る（' + sb + '）');
     await ctx.close();
+    // ---- E9: 最下部の行の 4 項目（版・更新のお知らせ・個人情報の取り扱い・利用規約）の文字の高さがそろう ----
+    //   作者指摘 2026-12-16: 「更新のお知らせ」だけ少し下にずれて見えた（ボタンだけ行の高さが違っていた）。
+    {
+      const o9 = await open(browser, { viewport: { width: 1000, height: 900 } });
+      const r9 = await o9.pg.evaluate(() => ['app-version-label', 'app-footer-notes', 'app-footer-privacy', 'app-footer-terms'].map((id) => { const e = document.getElementById(id), g = document.createRange(); g.selectNodeContents(e); const t = g.getBoundingClientRect(), cs = getComputedStyle(e); return { top: t.top, bottom: t.bottom, lh: cs.lineHeight, fs: cs.fontSize }; }));
+      const tops = r9.map((x) => x.top), bots = r9.map((x) => x.bottom);
+      ok(Math.max.apply(null, tops) - Math.min.apply(null, tops) < 0.25 && Math.max.apply(null, bots) - Math.min.apply(null, bots) < 0.25, 'E9 最下部の 4 項目の文字の上端・下端がそろっている（上端 ' + tops.map((v) => v.toFixed(1)).join(',') + '）');
+      ok(new Set(r9.map((x) => x.lh)).size === 1 && new Set(r9.map((x) => x.fs)).size === 1, 'E9b 4 項目の文字の大きさ・行の高さが同じ（' + r9.map((x) => x.fs + '/' + x.lh).join(' ') + '）');
+      await o9.ctx.close();
+    }
+
     // ---- E8: 個人情報の取り扱い・利用規約のページ（ファイルで開いたときだけ。URL 指定のときは配信側で確かめる）----
     if (TARGET.startsWith('file://')) {
       const c8 = await browser.newContext({ viewport: { width: 375, height: 812 }, locale: 'ja-JP' });

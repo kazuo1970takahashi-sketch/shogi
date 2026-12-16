@@ -63,6 +63,7 @@ input[type=text]{height:44px;padding:0 12px;border:1px solid #ccc;border-radius:
 select{height:44px;padding:0 8px;border:1px solid #ccc;border-radius:8px;font-size:16px;font-family:inherit;background:#fff} /* INPUT-STD-001 (#715): 16px 未満は iOS フォーカス時自動ズームの原因（15→16px） */
 button{cursor:pointer;padding:10px 16px;border-radius:8px;border:1px solid #ccc;background:#fff;font-size:15px;font-family:inherit;-webkit-tap-highlight-color:transparent}
 .btn-primary{background:#1F3864;color:#fff;border-color:#1F3864}
+#addBtn{min-height:44px} /* TEXT-ROW-ALIGN-001: 隣の入力欄（44px）と高さをそろえる（書体によってはボタンが 43px になる） */
 .btn-success{background:#27500A;color:#fff;border-color:#27500A}
 .btn-danger{background:#A32D2D;color:#fff;border-color:#A32D2D}
 .btn-sm{padding:6px 12px;font-size:15px}
@@ -70,7 +71,7 @@ button{cursor:pointer;padding:10px 16px;border-radius:8px;border:1px solid #ccc;
    色は §3.1 の info（開いたときの状態説明）＝意味色を持たない既存のグレー（#eef2f7 / #ccc / #444）を再利用。 */
 #app-footer{max-width:960px;margin:8px auto 28px;padding:0 12px;text-align:center;font-size:15px;color:#555;line-height:1.6}
 #app-footer .af-row{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 14px}
-#app-footer button.af-link,#app-footer a.af-link{display:inline-flex;align-items:center;min-height:44px;padding:0 6px;font-size:15px;color:#1F3864;background:none;border:none;text-decoration:underline;cursor:pointer;font-family:inherit}
+#app-footer button.af-link,#app-footer a.af-link{display:inline-flex;align-items:center;min-height:44px;padding:0 6px;margin:0;font-size:15px;line-height:1.6;color:#1F3864;background:none;border:none;text-decoration:underline;cursor:pointer;font-family:inherit}
 body.sb-active #app-footer,body.sb-active #release-notice{display:none!important}
 #release-notice{display:none;max-width:960px;margin:8px auto 0;padding:10px 14px;background:#eef2f7;border:1px solid #ccc;border-radius:8px;color:#444;font-size:15px;line-height:1.6}
 #release-notice .rn-head{font-weight:600;color:#1F3864}
@@ -211,6 +212,13 @@ body.sb-active #app-footer,body.sb-active #release-notice{display:none!important
 /* FURIGANA-VIEW-002: 順位表 / 星取表 / 閲覧ビューへルビ展開（受付一覧と同じ流儀）。
    rt は氏名より小さく line-height:1 で行の伸びを抑える（設計メモ §A-4）。 */
 .sb-table ruby,#pane-result ruby{ruby-position:over}
+/* RUBY-NOWRAP-001 (作者指摘 2026-12-16): ふりがな付きの氏名（<ruby>）は、どの画面でも途中で折り返さない。
+   ふりがなは空白を除いて保存しているので、氏名が 2 行に折れると、ふりがなが文字数の割合で分かれて漢字と合わなくなる。
+   幅が足りない場所では <ruby> を使わない出し方にする（例: 最終結果の対戦相手のマス＝buildResultsOppNameMobileHtml）。 */
+ruby{white-space:nowrap}
+/* 例外: 対局カードの氏名ボタン（.winner-btn）は幅に上限（max-width:13em）がある。とても長い氏名（14 文字ほど）を
+   折り返さないと、ボタンの外へはみ出す（Codex 指摘 2026-12-16）。ここだけは従来どおり折り返す。 */
+.winner-btn ruby{white-space:normal}
 .sb-table rt,#pane-result rt{font-size:10px;font-weight:400;color:#777;line-height:1}
 /* FONT-FLOOR-001: ふりがな rt は 10px へ引き上げるが、星取表(#scoreboard-view)だけは実寸据え置き。
    星取表は横に列が多く、床を上げると右の列がさらに画面外へ押し出されるため、列の見せ方を決める
@@ -706,7 +714,7 @@ body.live-qr-open{overflow:hidden}
         <div class="setup-date-note">報告書・印刷・クラウド送信に使う日付です。最終結果タブ「大会報告書」の開催日と同じものです。</div>
       </div>
       <div class="section" id="tournament-kind-section">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
           <h2 style="margin:0;font-size:15px">大会の種類</h2>
           <select id="inp-tournament-kind" style="font-size:16px;padding:4px 8px">
             <option value="normal">📘 通常の大会（名簿とつなぐ）</option>
@@ -733,7 +741,7 @@ body.live-qr-open{overflow:hidden}
            ここを変えるだけで N 回戦制に対応する。開始後(state.started)は誤操作防止のため変更不可＝renderRoundsControl が
            value/disabled/注記を毎描画同期し、選択肢(3〜7＋現在値・#769)も renderRoundsControl が動的生成する。 -->
       <div class="section" id="rounds-config-section">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
           <h2 style="margin:0;font-size:15px">回戦数（全クラス既定）</h2>
           <select id="inp-rounds" style="font-size:16px;padding:4px 8px"></select>
           <span id="rounds-config-note" style="font-size:15px;color:#888"></span>
@@ -943,7 +951,7 @@ body.live-qr-open{overflow:hidden}
     </div>
     <div class="section no-print rep-form" style="margin-top:16px">
       <!-- HELP-UX-002 (#322): 見出し脇「？ ヘルプ」。click は bindReportEvents で openHelpModal('report') に結線。 -->
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
+      <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:12px">
         <h2 style="margin:0">大会報告書</h2>
         <button type="button" id="helpBtnReport" class="btn-sm" title="報告書の作り方をヘルプで表示します" aria-label="報告書の作り方ヘルプ" style="font-size:15px;padding:2px 12px;font-weight:400;white-space:nowrap;min-height:44px">？ ヘルプ</button>
       </div>
@@ -1009,7 +1017,7 @@ body.live-qr-open{overflow:hidden}
         <div class="rab-row">
           <button type="button" class="btn-primary" onclick="printResults()" style="flex:1;min-height:46px;padding:8px 6px;font-size:15px;line-height:1.2;white-space:normal;border-radius:8px">対戦成績を印刷 / PDF保存</button>
           <div class="rab-cloud">
-            <button type="button" id="helpBtnCloud" class="btn-sm" title="クラウド送信・取得の意味をヘルプで表示します" aria-label="クラウド送信・取得ヘルプ" style="flex:0 0 auto;min-width:34px;padding:0 9px;font-size:15px;font-weight:600;color:#1F3864;background:#eef2f8;border:1px solid #cdd8ea;border-radius:8px">？</button>
+            <button type="button" id="helpBtnCloud" class="btn-sm" title="クラウド送信・取得の意味をヘルプで表示します" aria-label="クラウド送信・取得ヘルプ" style="flex:0 0 auto;min-width:34px;padding:0 9px;font-size:15px;line-height:1.2;font-weight:600;color:#1F3864;background:#eef2f8;border:1px solid #cdd8ea;border-radius:8px">？</button>
             <button type="button" id="cloudSendBtn" style="flex:1;min-height:46px;padding:8px 6px;font-size:15px;line-height:1.2;white-space:normal;color:#1F3864;background:#fff;border:1.5px solid #1F3864;border-radius:8px;font-family:inherit;cursor:pointer">☁ クラウドへ送信（任意）</button>
           </div>
           <button type="button" class="btn-primary" id="downloadReportBtn" style="flex:1;min-height:46px;padding:8px 6px;font-size:15px;line-height:1.2;white-space:normal;border-radius:8px">報告書を印刷 / PDF保存</button>
@@ -11168,7 +11176,7 @@ function buildCurrentPairingsHtml(cls, roundNum, done){
   if(state.pairings[cls].length===0)return '';
   var html='';
   var duplicatePlayers=getDuplicatePlayersInPairings(cls);
-  html+='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h3>'+roundNum+'回戦 組み合わせ</h3><span style="background:#2E75B6;color:#fff;padding:4px 12px;border-radius:20px;font-size:15px">'+roundNum+' / '+roundsForClass(cls)+'回戦</span></div>';
+  html+='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">'+roundNum+'回戦 組み合わせ</h3><span style="background:#2E75B6;color:#fff;padding:4px 12px;border-radius:20px;font-size:15px">'+roundNum+' / '+roundsForClass(cls)+'回戦</span></div>';
   if(duplicatePlayers.length>0){
     html+='<div class="alert alert-err">同じ選手が複数の対局に入っています：'+escapeHtml(duplicatePlayers.map(function(pid){return getName(pid,cls);}).join('、'))+'</div>';
   }
@@ -11485,16 +11493,22 @@ function buildClassActionBarHtml(cls){
     //   「全員」は全クラスではなく、そのクラス内全員の意味。startTournamentForClass(cls) は当該クラスのみ開始する。
     //   START-FRP-UX-001: 主導線として full-size btn-primary にする（btn-sm を外す）。
     //   START-FRP-UX-003: 部分開始ボタンと縦積みで幅を揃える＝全幅(width:100%)。box-sizing:border-box はグローバル。
+    // CLASS-START-ALIGN-001: 「全員で開始」の段（ボタン＋注記、または開始できない理由の案内）を 1 つの枠 .class-start-slot に入れる。
+    //   枠の高さは equalizeClassStartSlots() が、横に並ぶクラスどうしでそろえる（その下の「部分開始」や見出しの高さが、クラスごとにずれないように）。
+    html+='<div class="class-start-slot" style="flex-basis:100%;display:flex;gap:8px;align-items:center;align-content:flex-start;flex-wrap:wrap">';
     html+='<button type="button" class="btn-primary" id="startBtnClass_'+escapeHtml(cls)+'" style="width:100%">'+escapeHtml(className)+'全員で1局目を開始</button>';
     html+='<span style="font-size:15px;color:#888">※このクラス内の全員で開始します（他クラスは開始しません）</span>';
+    html+='</div>';
   } else if(players.length>=1){
     // START-FRP-UX-002: 未開始だが「全員で1局目を開始」が出せない理由と対処を明示する（黙って消さない）。
     //   条件は上の分岐(players>=2 かつ偶数)の補集合＝奇数(>=3) または 1名。id/文言/開始導線は不変・案内div の純追加。
+    html+='<div class="class-start-slot" style="flex-basis:100%;display:flex;gap:8px;align-items:center;align-content:flex-start;flex-wrap:wrap">';
     if(players.length===1){
       html+='<div class="class-start-note" style="flex-basis:100%;font-size:15px;color:#7a5a00;background:#fff8e1;border:1px solid #ffe08a;border-radius:6px;padding:6px 10px">まだ1名です。もう1名到着すると「全員で1局目を開始」が使えます。下の「部分開始」でも始められます。</div>';
     } else {
       html+='<div class="class-start-note" style="flex-basis:100%;font-size:15px;color:#7a5a00;background:#fff8e1;border:1px solid #ffe08a;border-radius:6px;padding:6px 10px">奇数（'+players.length+'名）のため「'+escapeHtml(className)+'全員で1局目を開始」は表示されません。1名調整して偶数にするか、下の「部分開始」で来ている人から始められます。</div>';
     }
+    html+='</div>';
   }
   // FRP-IMPL-002/003 (FRP-DESIGN-002 §2.3 / §8): 未開始かつ参加者1名以上なら「部分開始」導線を併置。
   //   既存の一括開始(startBtnClass_「全員で1局目を開始」)とは別 id・別導線（偶数/奇数を問わず出す＝奇数でも来た人から開始可）。
@@ -11507,6 +11521,31 @@ function buildClassActionBarHtml(cls){
   }
   html+='</div>';
   return html;
+}
+
+// CLASS-START-ALIGN-001 (作者指摘 2026-12-16): 対局管理の開始前、横に並ぶクラスの箱で「全員で開始」の段の高さをそろえる。
+//   偶数のクラスは「ボタン＋注記」、奇数のクラスは「開始できない理由の案内」で、文の量が違う。そのままだと、
+//   その下の「このクラスを部分開始」と「○クラス」の見出しが、箱ごとに数ピクセルずれる。
+//   やること: 同じ高さに並んでいる枠（.class-start-slot）どうしで、いちばん高いものに min-height を合わせる。
+//   縦に並ぶ幅（スマホ）では枠の上端が違うので何もしない。描画のたびに測り直す（先に解除してから測る）。
+//   見た目だけの処理で、状態（state）にも保存にも触らない。
+function equalizeClassStartSlots(){
+  var grid=document.getElementById('pane-tournament-grid');
+  if(!grid||!grid.querySelectorAll)return;
+  var slots=grid.querySelectorAll('.class-start-slot'),i,rows={},key,r;
+  for(i=0;i<slots.length;i++)slots[i].style.minHeight='';
+  for(i=0;i<slots.length;i++){
+    r=slots[i].getBoundingClientRect();
+    if(!(r.width>0&&r.height>0))continue;   // 見えていない（別のタブ）ときは測らない
+    key=String(Math.round(r.top));
+    if(!rows[key])rows[key]={max:0,list:[]};
+    rows[key].list.push(slots[i]);
+    if(r.height>rows[key].max)rows[key].max=r.height;
+  }
+  for(key in rows){
+    if(!Object.prototype.hasOwnProperty.call(rows,key)||rows[key].list.length<2)continue;
+    for(i=0;i<rows[key].list.length;i++)rows[key].list[i].style.minHeight=Math.ceil(rows[key].max)+'px';
+  }
 }
 
 // ROUND-CLASS-START-004b: class action bar の click handler を bind する。
@@ -11607,7 +11646,7 @@ var HELP_TEXTS={
     title:'順位の見方ヘルプ',
     lines:[
       '順位は ①勝数(A) → ②B（対戦相手の勝数合計）→ ③C（勝った相手の勝数合計）の順で決まります。B・Cは「強い相手と多く戦ったか／強い相手に勝ったか」を表します。',
-      'A・B・Cがすべて同じ2人は、直接対決で勝った方が上位です。',
+      'A・B・Cがすべて同じ2人は、直接対決で勝った方が上位です。同じ人が3人以上いるときは、その人たちどうしの対局の成績（勝ち−負け）で決めます。',
       '直接対決が1勝1敗（決着なし）や、まだ対戦していない場合は同順位になり、最終的にくじ引きで決めます。',
       '「（途中経過）」は全局が終わる前の暫定順位です。全局が終わると「最終結果」に変わります。',
       '表の「負数」は対局数から勝数を引いた負け数です（B・Cは最終的な勝数で計算します）。'
@@ -13980,6 +14019,23 @@ function _resultsRankBadgeHtml(rank){
   return rank===1?'<span class="badge b1">1位</span>':rank===2?'<span class="badge b2">2位</span>':rank===3?'<span class="badge b3">3位</span>':rank+'位';
 }
 
+// RESULT-CARD-OPP-NAME-001 (作者裁定 2026-12-16): スマホ用カードの回戦のマスに出す、対戦相手の名前。
+//   マスは幅が狭く、氏名は 2 行になる。これまでは <ruby>（ふりがな付き）を 1 つで出していたので、姓の途中で折れ（「長谷／川 勇気」）、
+//   ふりがなも文字数の割合で 2 行に分かれて、漢字と読みが合わなくなっていた。
+//   ふりがなは空白を除いて保存している（normalizeYomi）ので、姓と名のどこで読みが分かれるかは分からない＝ふりがなを正しく 2 行に分ける方法が無い。
+//   決めたこと: このマスではふりがなを出さない。番号・姓・名（＋相手の勝数）を 1 行ずつにし、姓と名の間（氏名の空白）でだけ改行する。
+//     相手の読みは、その相手自身のカードの上部（ふりがな付き）で確認できる。パソコン用の表（buildResultsRoundCellDesktopHtml）は変えない。
+//   氏名に空白が無いときは、番号の行と氏名の行の 2 行。1 つの部分がマスより長いときは、切らずにその中で折り返す（nowrap にしない）。
+function buildResultsOppNameMobileHtml(oppId, cls, oppWins){
+  var d=_resolvePlayerDisplay(oppId,cls);
+  var parts=String(d.name==null?'':d.name).replace(/^[\s\u3000]+|[\s\u3000]+$/g,'').split(/[\s\u3000]+/);
+  var h='<span class="rc-opp-no" style="display:block">'+escapeHtml(d.entryNo)+'</span>';
+  for(var i=0;i<parts.length;i++){
+    h+='<span class="rc-opp-part" style="display:block">'+escapeHtml(parts[i])+(i===parts.length-1?'('+oppWins+')':'')+'</span>';
+  }
+  return h;
+}
+
 // 1ラウンド分のセル(スマホ用カード形式)
 function buildResultsRoundCellMobileHtml(cls, playerId, roundIdx, wins){
   var core=_buildResultsRoundCellCore(cls, playerId, roundIdx, wins);
@@ -13996,7 +14052,7 @@ function buildResultsRoundCellMobileHtml(cls, playerId, roundIdx, wins){
   return '<div style="background:#fff;border:1px solid #ddd;border-radius:6px;padding:4px 2px;font-size:15px;text-align:center;flex:1;min-width:0;overflow:hidden">'
     +'<div style="color:#888;font-size:15px;margin-bottom:2px">'+(roundIdx+1)+'回戦</div>'
     +'<div style="font-weight:bold;color:'+markColor+';font-size:16px;line-height:1">'+core.markStr+'</div>'
-    +'<div style="color:#555;font-size:15px;margin-top:2px">'+nameWithNoRubyHtml(core.oppId,cls)+'('+core.oppWins+')</div>'
+    +'<div style="color:#555;font-size:15px;margin-top:2px;line-height:1.35">'+buildResultsOppNameMobileHtml(core.oppId,cls,core.oppWins)+'</div>'
     +'</div>';
 }
 
@@ -14008,7 +14064,9 @@ function buildResultsRoundCellDesktopHtml(cls, playerId, roundIdx, wins){
   var markColor=core.won?'#27500A':'#222';
   // FONT-FLOOR-001: <small> は font-size 未指定だとブラウザ既定の smaller（実測 12.5px）になる。
   //   同じ表の B/C 見出しの <small> と同様に実寸を明示して床 15px を満たす（値の追加のみ）。
-  return '<td><span style="font-weight:bold;color:'+markColor+'">'+core.markStr+'</span><br><small style="color:#333;font-size:15px">'+nameWithNoRubyHtml(core.oppId,cls)+'('+core.oppWins+')</small></td>';
+  // RESULT-CARD-OPP-NAME-001: 対戦相手はスマホ用のマスと同じ出し方（ふりがななし・番号／姓／名を 1 行ずつ）。
+  //   長い氏名だと、この列でも <ruby> が 2 行に折れて、ふりがなが漢字と合わなくなっていた（作者裁定 2026-12-16）。
+  return '<td><span style="font-weight:bold;color:'+markColor+'">'+core.markStr+'</span><br><small style="color:#333;font-size:15px;display:inline-block;line-height:1.35">'+buildResultsOppNameMobileHtml(core.oppId,cls,core.oppWins)+'</small></td>';
 }
 
 // スマホ向け表示全体(カードのリスト)
@@ -15065,7 +15123,7 @@ function buildPrintResultsHtml(){
   //   buildPdfDocHeaderHtml は未入力項目を安全にスキップする（崩れない）。
   var html='<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">'
     +'<title>'+escapeHtml(fileTitleName)+'</title>'
-    +'<style>@page{size:A4;margin:10mm}'
+    +'<style>@page{size:A4;margin:10mm}ruby{white-space:nowrap}'
     +'body{font-family:sans-serif;font-size:13px;padding:16px}'
     +'h2{font-size:16px;color:#1F3864;border-left:4px solid #1F3864;padding-left:10px;margin-bottom:8px}'
     +'.doc-header{border-bottom:2px solid #1F3864;padding-bottom:8px;margin-bottom:12px}'
@@ -15194,7 +15252,7 @@ function printPairings(){
   var headerRight=headerMetaParts.length?escapeHtml(headerMetaParts.join('　／　')):'';
   var html='<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">'
     +'<title>'+escapeHtml(fileTitleName)+'</title>'
-    +'<style>@page{size:A4;margin:10mm}'
+    +'<style>@page{size:A4;margin:10mm}ruby{white-space:nowrap}'
     +'body{font-family:sans-serif;font-size:13px;padding:16px;color:#222}'
     +'.doc-head{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #1F3864;padding-bottom:6px;margin-bottom:12px}'
     +'.doc-title{font-size:18px;font-weight:bold;color:#1F3864}'
@@ -15402,7 +15460,7 @@ function buildReportHtml(){
 
   var html='<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">'
     +'<title>'+escapeHtml(reportTitleWithSuffix)+'</title>'
-    +'<style>@page{size:A4;margin:10mm}'
+    +'<style>@page{size:A4;margin:10mm}ruby{white-space:nowrap}'
     +'body{font-family:sans-serif;font-size:13px;padding:20px}'
     +'table{border-collapse:collapse;width:100%}'
     +'tr,td{page-break-inside:avoid}'
@@ -18709,7 +18767,9 @@ var RELEASE_NOTES=[
     '画面のいちばん下に、いま使っている版の番号を表示するようにしました。',
     '版の番号を押すと、これまでの変更点（更新のお知らせ）を読めます。',
     '「個人情報の取り扱い」と「利用規約」を、画面のいちばん下から読めるようにしました。',
-    'クラウド管理の「幹事管理」に、クラウドのデータを書き出すボタンを付けました（オーナー・管理者）。クラウドのデータが消えたときに戻すための控えです。'
+    'クラウド管理の「幹事管理」に、クラウドのデータを書き出すボタンを付けました（オーナー・管理者）。クラウドのデータが消えたときに戻すための控えです。',
+    'マニュアル（はじめての運営マニュアル・当日マニュアル）を、いまのアプリに合わせて直しました。画面写真もすべて撮り直しています。',
+    '画面の細かいずれを直しました（見出しとボタンの高さ、対局管理のクラスの箱、最終結果での名前とふりがなの折り返し）。'
   ]},
   { v:163, date:'2026-12-16', items:[
     '開催日を「参加者登録」タブの「大会の設定」で入力できるようにしました。開催日が今日と違うまま始めようとすると、お知らせが出ます。',
@@ -18779,7 +18839,7 @@ var _appFooterSpaceBound=false;
 function bindAppFooterSpace(){
   if(_appFooterSpaceBound)return;
   _appFooterSpaceBound=true;
-  var later=function(){ setTimeout(adjustAppFooterSpace,0); };
+  var later=function(){ setTimeout(function(){ adjustAppFooterSpace(); equalizeClassStartSlots(); },0); };
   // タブの切り替えも、帯が出る・消える操作も、すべてタップが起点なので、タップのあとに測り直す。
   document.addEventListener('click',later);
   window.addEventListener('resize',later);
