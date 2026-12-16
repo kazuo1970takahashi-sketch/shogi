@@ -6,7 +6,7 @@
 //     文字 = 3 階層までの、文字の大きさと書体が同じ要素どうしで、文字の縦の中心が 0.3〜6px ずれているもの
 //     部品 = 行の直下に並ぶボタン・入力欄・選択欄・リンクで、高さか縦の中心が 0.5〜8px ずれているもの
 //     ふりがな = ふりがな付きの氏名（<ruby>）が 2 行以上に折れているもの（ふりがなが漢字と合わなくなる）
-//   見る画面: 下の「通った画面」に全部出す。1 つでも開けなければ失敗にする（黙って飛ばさない）。幅 1000px と 375px。
+//   見る画面: 下の「通った画面」に全部出す（印刷用の文書 3 種＝現在の組み合わせ・対戦成績・大会報告書 も、A4 の印刷幅で開いて見る）。1 つでも開けなければ失敗にする（黙って飛ばさない）。幅 1000px と 375px。
 //   保証しないこと:
 //     ・行として組まれていない（flex・grid でない）並びのずれ／文字の大きさが違う要素どうしの見た目
 //     ・参加者向けのライブ配信の画面（クラウドからの受信が要る。別のテスト live_* が画面を持つ）
@@ -67,10 +67,19 @@ const SCAN = () => {
     const tops = {}; [...g.getClientRects()].forEach((r) => { if (r.width > 1) tops[Math.round(r.top)] = 1; });
     if (Object.keys(tops).length > 1) { const r = rb.getBoundingClientRect(); const host = rb.closest('[id]'); out.push({ kind: 'ふりがな', d: Object.keys(tops).length + ' 行に折れている', a: 'RUBY:' + rb.textContent.trim().slice(0, 14), b: '（' + (host ? '#' + host.id : '') + '）', key: 'ruby|' + (host ? host.id.replace(/[0-9]+/g, 'N') : '') + '|' + (rb.parentNode.className || rb.parentNode.tagName), box: { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height } }); }
   });
+  // はみ出し = ふりがな付きの氏名が、入っている箱（はみ出しを切る箱・画面）の外に出ているもの
+  document.querySelectorAll('ruby').forEach((rb) => {
+    if (!vis(rb)) return;
+    const r = rb.getBoundingClientRect(); let p = rb.parentNode, lim = null;
+    while (p && p !== document.body) { const cs = getComputedStyle(p); if (/(hidden|clip|auto|scroll)/.test(cs.overflowX)) { lim = p; break; } p = p.parentNode; }
+    const lr = lim ? lim.getBoundingClientRect() : { left: 0, right: document.documentElement.clientWidth };
+    const scrolls = lim && /(auto|scroll)/.test(getComputedStyle(lim).overflowX);
+    if (!scrolls && (r.right > lr.right + 1 || r.left < lr.left - 1)) { const host = rb.closest('[id]'); out.push({ kind: 'はみ出し', d: (r.right - lr.right).toFixed(0) + 'px 外', a: 'RUBY:' + rb.textContent.trim().slice(0, 14), b: '（' + (host ? '#' + host.id : '') + '）', key: 'rubyover|' + (host ? host.id.replace(/[0-9]+/g, 'N') : '') + '|' + (rb.parentNode.className || rb.parentNode.tagName), box: { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height } }); }
+  });
   return out;
 };
 
-const NAMES = [['山田 太郎', 'やまだ たろう', 'A'], ['鈴木 一郎', 'すずき いちろう', 'A'], ['佐藤 花子', 'さとう はなこ', 'A'], ['田中 次郎', 'たなか じろう', 'A'], ['高橋 三郎', 'たかはし さぶろう', 'B'], ['伊藤 さくら', 'いとう さくら', 'B'], ['渡辺 健', 'わたなべ けん', 'B'], ['長谷川 勇気', 'はせがわ ゆうき', 'B'], ['小林 誠', 'こばやし まこと', 'B']];
+const NAMES = [['山田 太郎', 'やまだ たろう', 'A'], ['鈴木 一郎', 'すずき いちろう', 'A'], ['佐藤 花子', 'さとう はなこ', 'A'], ['勅使河原 龍之介', 'てしがわら りゅうのすけ', 'A'], ['高橋 三郎', 'たかはし さぶろう', 'B'], ['伊藤 さくら', 'いとう さくら', 'B'], ['小比類巻 かほる', 'こひるいまき かほる', 'B'], ['長谷川 勇気', 'はせがわ ゆうき', 'B'], ['小林 誠', 'こばやし まこと', 'B']];
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined, args: ['--lang=ja-JP'] });
@@ -101,6 +110,14 @@ const NAMES = [['山田 太郎', 'やまだ たろう', 'A'], ['鈴木 一郎', 
     const yes = async (label) => { for (let k = 0; k < 3; k++) { const b = modalBtn(/^(はい|OK|今日の日付に直す)$/); if (!(await b.isVisible())) return; await see(pg, '確認画面 ' + label + (k ? ' ' + (k + 1) : '')); await b.click(); await sl(150); } };
     const openAll = () => pg.evaluate(() => { [...document.querySelectorAll('details')].forEach((d) => { if (d.getBoundingClientRect().width > 0) d.open = true; }); });
 
+    // 印刷用の文書（別ウィンドウに出す HTML）を取り出し、A4 縦の印刷幅（約 718px）で開いて同じ検査にかける。
+    const seePrint = async (fn, label) => {
+      const html = await pg.evaluate(async (fn) => { let cap = null; const oc = URL.createObjectURL, ow = window.open, oa = window.alert; URL.createObjectURL = function (b) { cap = b; return 'blob:x'; }; window.open = function () { return { focus: function () {}, closed: false }; }; window.alert = function () {}; try { window[fn](); } finally { URL.createObjectURL = oc; window.open = ow; window.alert = oa; } return cap ? await cap.text() : null; }, fn);
+      if (!html || html.length < 500) throw new Error('印刷用の文書を取り出せない: ' + label);
+      const c3 = await browser.newContext({ viewport: { width: 718, height: 1000 }, deviceScaleFactor: SAVE ? 2 : 1 }); const p4 = await c3.newPage(); await fileOnly(p4);
+      await p4.setContent(html.replace(/window\.print\(\)/g, 'void 0').replace(/window\.close\(\)/g, 'void 0')); await p4.emulateMedia({ media: 'print' }); await p4.waitForTimeout(200);
+      await see(p4, '印刷: ' + label); await c3.close();
+    };
     await see(pg, '受付（開いた直後）');
     await openAll(); await see(pg, '受付（折りたたみを全部開く）');
     for (const n of NAMES) { await pg.fill('#inp-name', n[0]); await pg.fill('#inp-yomi', n[1]); await pg.selectOption('#inp-class', n[2]); await pg.click('#addBtn'); await sl(40); }
@@ -115,11 +132,13 @@ const NAMES = [['山田 太郎', 'やまだ たろう', 'A'], ['鈴木 一郎', 
     await (await must(pg.locator('button', { hasText: '未手合いをまとめて1局目作成' }), '未手合いをまとめて')).click(); await sl(200);
     await must(modalBtn(/^はい$/), '奇数の確認画面'); await yes('B 1 局目');
     await see(pg, '対局管理（1 回戦・未入力）');
+    if (W === 1000) await seePrint('printPairings', '現在の組み合わせ');
     const pick = async (c) => { const n = await pg.evaluate((c) => { const btn = document.getElementById('submitBtn_' + c); let box = btn.parentNode; while (box && box.querySelectorAll('.winner-btn').length < 2) box = box.parentNode; const bs = [...box.querySelectorAll('.winner-btn')]; let k = 0; for (let i = 0; i + 1 < bs.length; i += 2) { if (!bs[i].classList.contains('selected') && !bs[i + 1].classList.contains('selected')) { bs[i].click(); k++; } } return k; }, c); await sl(150); return n; };
     await pg.evaluate(() => document.querySelector('.winner-btn').click()); await sl(150); await see(pg, '対局管理（1 卓だけ入力）');
     await pick('A'); await see(pg, '対局管理（全卓入力・不戦勝の案内）');
     for (const c of ['A', 'B']) for (let r = 1; r <= 4; r++) { await pick(c); await must('#submitBtn_' + c, c + ' ' + r + ' 回戦の確定'); await pg.click('#submitBtn_' + c); await sl(200); await yes(c + ' ' + r + ' 回戦 確定'); if (await pg.locator('#backup-nudge').isVisible()) { await see(pg, '節目の帯 ' + c + r); await pg.click('#backup-nudge-later'); await sl(100); } if (r === 2) await see(pg, '対局管理（' + c + ' 3 回戦）'); }
     await see(pg, '対局管理（全部終了）');
+    if (W === 1000) { await seePrint('printResults', '対戦成績'); await seePrint('downloadReport', '大会報告書'); }
     for (const t of [['result', '最終結果'], ['master', '会員名簿'], ['history', '大会履歴'], ['reg', '参加者登録（対局後）']]) { await pg.click('#tab-' + t[0]); await sl(200); await see(pg, t[1]); await openAll(); await sl(100); await see(pg, t[1] + '（全部開く）'); }
     await pg.click('#saveBtn'); await sl(300); await yes('名簿に反映');
     await pg.click('#tab-master'); await sl(250); await see(pg, '会員名簿（9 名）');
@@ -139,7 +158,15 @@ const NAMES = [['山田 太郎', 'やまだ たろう', 'A'], ['鈴木 一郎', 
     // スマホ星取表（同じ端末の別タブ）
     const p2 = await ctx.newPage(); await fileOnly(p2); await p2.goto(URL + '#scoreboard'); await p2.waitForTimeout(800);
     if (!(await p2.evaluate(() => document.body.classList.contains('sb-active')))) throw new Error('スマホ星取表を開けない（幅 ' + W + '）');
-    await see(p2, 'スマホ星取表'); await p2.close();
+    await see(p2, 'スマホ星取表');
+    // 自分の名前を選んだあとの表示（個人の成績・次の対局）
+    const sIn = p2.locator('#scoreboard-view input[type="search"], #scoreboard-view input[type="text"]').first();
+    if (!(await sIn.isVisible())) throw new Error('スマホ星取表の検索欄が無い（幅 ' + W + '）');
+    await sIn.fill('勅使'); await p2.waitForTimeout(300);
+    const pk = p2.locator('[data-sbpick]').first(); if (!(await pk.isVisible())) throw new Error('スマホ星取表で名前を選べない（幅 ' + W + '）');
+    await see(p2, 'スマホ星取表（名前の候補）'); await pk.click(); await p2.waitForTimeout(300);
+    if (!(await p2.locator('.sb-pv-name').first().isVisible())) throw new Error('スマホ星取表の個人の表示を開けない（幅 ' + W + '）');
+    await see(p2, 'スマホ星取表（自分の表示）'); await p2.close();
     await ctx.close();
 
     // クラウド管理（偽クラウド・管理者）
@@ -163,7 +190,7 @@ const NAMES = [['山田 太郎', 'やまだ たろう', 'A'], ['鈴木 一郎', 
   real.forEach((f) => console.log('  ✗ ' + (f.shot ? '[' + f.shot + '] ' : '') + f.where + ' | ' + f.x.kind + ' ' + f.x.d + ' | ' + f.x.a + ' | ' + f.x.b));
   allowed.forEach((f) => console.log('  （対象外）' + f.where + ' | ' + f.x.a + ' | ' + f.x.b + ' — ' + f.allow));
   let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL: ' + m); } };
-  ok(visited.length >= 2 * 55 && visited.filter((v) => v.indexOf('1000 ') === 0).length === visited.filter((v) => v.indexOf('375 ') === 0).length, 'A1 画面を黙って飛ばしていない（' + visited.length + ' 個・幅 2 通り）');
+  ok(visited.length >= 2 * 57 + 3 && visited.filter((v) => v.indexOf('1000 ') === 0).length === visited.filter((v) => v.indexOf('375 ') === 0).length + 3, 'A1 画面を黙って飛ばしていない（' + visited.length + ' 個・幅 2 通り）');
   ok(real.length === 0, 'A2 同じ行の文字・操作部品の高さのずれ、ふりがなの折れ 0 件（実際 ' + real.length + ' 件）');
   console.log('  TEXT-ROW-ALIGN-001 e2e: ' + pass + ' PASS / ' + fail + ' FAIL');
   process.exit(fail ? 1 : 0);

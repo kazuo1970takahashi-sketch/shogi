@@ -27,6 +27,8 @@ ok(JSON.stringify(lines(f('g','A',0)))===JSON.stringify(['01','(0)'])&&JSON.stri
 // 使われ方
 const mob=cut(/function buildResultsRoundCellMobileHtml\([\s\S]*?\n\}/), desk=cut(/function buildResultsRoundCellDesktopHtml\([\s\S]*?\n\}/);
 ok(/buildResultsOppNameMobileHtml\(core\.oppId,cls,core\.oppWins\)/.test(mob)&&mob.indexOf('nameWithNoRubyHtml')<0,'U1 スマホ用のマスが、この出し方を使っている');
-ok(desk.indexOf('nameWithNoRubyHtml')>=0&&desk.indexOf('buildResultsOppNameMobileHtml')<0,'U2 パソコン用の表は変えていない（ふりがな付きのまま）');
+ok(/buildResultsOppNameMobileHtml\(core\.oppId,cls,core\.oppWins\)/.test(desk)&&desk.indexOf('nameWithNoRubyHtml')<0,'U2 パソコン用の表の対戦相手のマスも、同じ出し方を使っている');
+ok(/\nruby\{white-space:nowrap\}/.test(RAW),'U3 アプリ全体で、ふりがな付きの氏名は途中で折り返さない指定になっている');
+ok((RAW.match(/@page\{size:A4;margin:10mm\}ruby\{white-space:nowrap\}/g)||[]).length===3,'U4 印刷用の文書 3 種にも同じ指定がある');
 console.log('  RESULT-CARD-OPP-NAME-001: PASS '+pass+'件 / FAIL '+fail+'件');
 process.exit(fail?1:0);

@@ -212,6 +212,10 @@ body.sb-active #app-footer,body.sb-active #release-notice{display:none!important
 /* FURIGANA-VIEW-002: 順位表 / 星取表 / 閲覧ビューへルビ展開（受付一覧と同じ流儀）。
    rt は氏名より小さく line-height:1 で行の伸びを抑える（設計メモ §A-4）。 */
 .sb-table ruby,#pane-result ruby{ruby-position:over}
+/* RUBY-NOWRAP-001 (作者指摘 2026-12-16): ふりがな付きの氏名（<ruby>）は、どの画面でも途中で折り返さない。
+   ふりがなは空白を除いて保存しているので、氏名が 2 行に折れると、ふりがなが文字数の割合で分かれて漢字と合わなくなる。
+   幅が足りない場所では <ruby> を使わない出し方にする（例: 最終結果の対戦相手のマス＝buildResultsOppNameMobileHtml）。 */
+ruby{white-space:nowrap}
 .sb-table rt,#pane-result rt{font-size:10px;font-weight:400;color:#777;line-height:1}
 /* FONT-FLOOR-001: ふりがな rt は 10px へ引き上げるが、星取表(#scoreboard-view)だけは実寸据え置き。
    星取表は横に列が多く、床を上げると右の列がさらに画面外へ押し出されるため、列の見せ方を決める
@@ -14057,7 +14061,9 @@ function buildResultsRoundCellDesktopHtml(cls, playerId, roundIdx, wins){
   var markColor=core.won?'#27500A':'#222';
   // FONT-FLOOR-001: <small> は font-size 未指定だとブラウザ既定の smaller（実測 12.5px）になる。
   //   同じ表の B/C 見出しの <small> と同様に実寸を明示して床 15px を満たす（値の追加のみ）。
-  return '<td><span style="font-weight:bold;color:'+markColor+'">'+core.markStr+'</span><br><small style="color:#333;font-size:15px">'+nameWithNoRubyHtml(core.oppId,cls)+'('+core.oppWins+')</small></td>';
+  // RESULT-CARD-OPP-NAME-001: 対戦相手はスマホ用のマスと同じ出し方（ふりがななし・番号／姓／名を 1 行ずつ）。
+  //   長い氏名だと、この列でも <ruby> が 2 行に折れて、ふりがなが漢字と合わなくなっていた（作者裁定 2026-12-16）。
+  return '<td><span style="font-weight:bold;color:'+markColor+'">'+core.markStr+'</span><br><small style="color:#333;font-size:15px;display:inline-block;line-height:1.35">'+buildResultsOppNameMobileHtml(core.oppId,cls,core.oppWins)+'</small></td>';
 }
 
 // スマホ向け表示全体(カードのリスト)
@@ -15114,7 +15120,7 @@ function buildPrintResultsHtml(){
   //   buildPdfDocHeaderHtml は未入力項目を安全にスキップする（崩れない）。
   var html='<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">'
     +'<title>'+escapeHtml(fileTitleName)+'</title>'
-    +'<style>@page{size:A4;margin:10mm}'
+    +'<style>@page{size:A4;margin:10mm}ruby{white-space:nowrap}'
     +'body{font-family:sans-serif;font-size:13px;padding:16px}'
     +'h2{font-size:16px;color:#1F3864;border-left:4px solid #1F3864;padding-left:10px;margin-bottom:8px}'
     +'.doc-header{border-bottom:2px solid #1F3864;padding-bottom:8px;margin-bottom:12px}'
@@ -15243,7 +15249,7 @@ function printPairings(){
   var headerRight=headerMetaParts.length?escapeHtml(headerMetaParts.join('　／　')):'';
   var html='<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">'
     +'<title>'+escapeHtml(fileTitleName)+'</title>'
-    +'<style>@page{size:A4;margin:10mm}'
+    +'<style>@page{size:A4;margin:10mm}ruby{white-space:nowrap}'
     +'body{font-family:sans-serif;font-size:13px;padding:16px;color:#222}'
     +'.doc-head{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #1F3864;padding-bottom:6px;margin-bottom:12px}'
     +'.doc-title{font-size:18px;font-weight:bold;color:#1F3864}'
@@ -15451,7 +15457,7 @@ function buildReportHtml(){
 
   var html='<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">'
     +'<title>'+escapeHtml(reportTitleWithSuffix)+'</title>'
-    +'<style>@page{size:A4;margin:10mm}'
+    +'<style>@page{size:A4;margin:10mm}ruby{white-space:nowrap}'
     +'body{font-family:sans-serif;font-size:13px;padding:20px}'
     +'table{border-collapse:collapse;width:100%}'
     +'tr,td{page-break-inside:avoid}'
@@ -18760,7 +18766,7 @@ var RELEASE_NOTES=[
     '「個人情報の取り扱い」と「利用規約」を、画面のいちばん下から読めるようにしました。',
     'クラウド管理の「幹事管理」に、クラウドのデータを書き出すボタンを付けました（オーナー・管理者）。クラウドのデータが消えたときに戻すための控えです。',
     'マニュアル（はじめての運営マニュアル・当日マニュアル）を、いまのアプリに合わせて直しました。画面写真もすべて撮り直しています。',
-    '画面の細かいずれを直しました（見出しとボタンの高さ、対局管理のクラスの箱、スマホの最終結果での対戦相手の名前の折り返し）。'
+    '画面の細かいずれを直しました（見出しとボタンの高さ、対局管理のクラスの箱、最終結果での名前とふりがなの折り返し）。'
   ]},
   { v:163, date:'2026-12-16', items:[
     '開催日を「参加者登録」タブの「大会の設定」で入力できるようにしました。開催日が今日と違うまま始めようとすると、お知らせが出ます。',

@@ -222,8 +222,10 @@ function lastBlob(env){ var b=env._ctx._blobs; return b.length?b[b.length-1]._co
 
   // 勝敗表（星取）内の対戦相手名にルビ: p2 の 1回戦相手 = p1(やまだ)
   const cell = env.buildResultsRoundCellDesktopHtml('A','p2',0,wins);
-  assert(cell.indexOf('<ruby>山田<rt>やまだ</rt></ruby>')>=0,
-    'R3-a 勝敗表(星取)の対戦相手名にルビ');
+  // RESULT-CARD-OPP-NAME-001 (作者裁定 2026-12-16): 対戦相手のマスは、ふりがなを出さない（長い氏名で折れると読みが漢字と合わなくなるため）。
+  //   本人の名前の列（R1・R2）のふりがなはそのまま。
+  assert(cell.indexOf('山田')>=0 && cell.indexOf('<ruby')<0 && cell.indexOf('<rt')<0 && cell.indexOf('やまだ')<0,
+    'R3-a 勝敗表(星取)の対戦相手名は、氏名のみ（ふりがななし）');
   // p1 の 1回戦相手 = p2(yomi空) → 相手名は氏名のみ
   const cell2 = env.buildResultsRoundCellDesktopHtml('A','p1',0,wins);
   assert(cell2.indexOf('佐藤')>=0 && cell2.indexOf('<rt>')<0,
