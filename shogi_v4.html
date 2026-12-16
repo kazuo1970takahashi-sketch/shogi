@@ -63,9 +63,34 @@ input[type=text]{height:44px;padding:0 12px;border:1px solid #ccc;border-radius:
 select{height:44px;padding:0 8px;border:1px solid #ccc;border-radius:8px;font-size:16px;font-family:inherit;background:#fff} /* INPUT-STD-001 (#715): 16px 未満は iOS フォーカス時自動ズームの原因（15→16px） */
 button{cursor:pointer;padding:10px 16px;border-radius:8px;border:1px solid #ccc;background:#fff;font-size:15px;font-family:inherit;-webkit-tap-highlight-color:transparent}
 .btn-primary{background:#1F3864;color:#fff;border-color:#1F3864}
+#addBtn{min-height:44px} /* TEXT-ROW-ALIGN-001: 隣の入力欄（44px）と高さをそろえる（書体によってはボタンが 43px になる） */
 .btn-success{background:#27500A;color:#fff;border-color:#27500A}
 .btn-danger{background:#A32D2D;color:#fff;border-color:#A32D2D}
 .btn-sm{padding:6px 12px;font-size:15px}
+/* RELEASE-NOTES-001: 画面最下部の版番号・更新のお知らせ・規約へのリンク、および版が上がった直後の 1 回だけのお知らせ。
+   色は §3.1 の info（開いたときの状態説明）＝意味色を持たない既存のグレー（#eef2f7 / #ccc / #444）を再利用。 */
+#app-footer{max-width:960px;margin:8px auto 28px;padding:0 12px;text-align:center;font-size:15px;color:#555;line-height:1.6}
+#app-footer .af-row{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 14px}
+#app-footer button.af-link,#app-footer a.af-link{display:inline-flex;align-items:center;min-height:44px;padding:0 6px;margin:0;font-size:15px;line-height:1.6;color:#1F3864;background:none;border:none;text-decoration:underline;cursor:pointer;font-family:inherit}
+body.sb-active #app-footer,body.sb-active #release-notice{display:none!important}
+#release-notice{display:none;max-width:960px;margin:8px auto 0;padding:10px 14px;background:#eef2f7;border:1px solid #ccc;border-radius:8px;color:#444;font-size:15px;line-height:1.6}
+#release-notice .rn-head{font-weight:600;color:#1F3864}
+#release-notice ul{margin:4px 0 8px;padding-left:1.2em}
+#release-notice .rn-actions{display:flex;gap:8px;flex-wrap:wrap}
+#release-notice .rn-actions button{min-height:44px}
+#release-notice .rn-actions .rn-plain{background:#fff}
+/* 更新のお知らせのモーダル（見た目はヘルプのモーダルに合わせる。色・文字・枠はここに集約＝インラインに置かない） */
+#release-notes-modal{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px}
+#release-notes-modal .rnm-card{background:#fff;border-radius:12px;padding:24px;max-width:480px;width:100%;max-height:85vh;overflow-y:auto}
+#release-notes-modal .rnm-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin:0 0 12px}
+#release-notes-modal .rnm-title{margin:0;font-size:16px;font-weight:500;color:#1F3864}
+#release-notes-modal .rnm-x{min-height:44px;white-space:nowrap;flex-shrink:0}
+#release-notes-modal .rnm-ver{margin:12px 0 4px;font-size:15px;font-weight:600;color:#1F3864}
+#release-notes-modal .rnm-list{margin:0 0 8px;padding-left:1.2em;font-size:15px;color:#444;line-height:1.7}
+#release-notes-modal .rnm-list li{margin-bottom:6px}
+#release-notes-modal .rnm-note{font-size:15px;color:#555;margin:8px 0 16px}
+#release-notes-modal .rnm-foot{display:flex;gap:8px;justify-content:flex-end}
+#release-notes-modal .rnm-close{background:#fff;min-height:44px}
 .btn-outline-primary{background:#fff;color:#1F3864;border:1.5px solid #1F3864} /* CLUB-PROFILE-001 (Codex P2): 新規ボタンの色・枠は class 系で定義（§1-2）。inline は layout のみ */
 /* CLUB-PROFILE-001 (Codex 2巡目 P2×2): disclosure の色は class 側（§1）、タップ目標は 44px 以上（§10.3）。 */
 .club-profile-summary{font-size:15px;color:#666;cursor:pointer;min-height:44px;display:flex;align-items:center;padding:4px 2px}
@@ -187,6 +212,13 @@ button{cursor:pointer;padding:10px 16px;border-radius:8px;border:1px solid #ccc;
 /* FURIGANA-VIEW-002: 順位表 / 星取表 / 閲覧ビューへルビ展開（受付一覧と同じ流儀）。
    rt は氏名より小さく line-height:1 で行の伸びを抑える（設計メモ §A-4）。 */
 .sb-table ruby,#pane-result ruby{ruby-position:over}
+/* RUBY-NOWRAP-001 (作者指摘 2026-12-16): ふりがな付きの氏名（<ruby>）は、どの画面でも途中で折り返さない。
+   ふりがなは空白を除いて保存しているので、氏名が 2 行に折れると、ふりがなが文字数の割合で分かれて漢字と合わなくなる。
+   幅が足りない場所では <ruby> を使わない出し方にする（例: 最終結果の対戦相手のマス＝buildResultsOppNameMobileHtml）。 */
+ruby{white-space:nowrap}
+/* 例外: 対局カードの氏名ボタン（.winner-btn）は幅に上限（max-width:13em）がある。とても長い氏名（14 文字ほど）を
+   折り返さないと、ボタンの外へはみ出す（Codex 指摘 2026-12-16）。ここだけは従来どおり折り返す。 */
+.winner-btn ruby{white-space:normal}
 .sb-table rt,#pane-result rt{font-size:10px;font-weight:400;color:#777;line-height:1}
 /* FONT-FLOOR-001: ふりがな rt は 10px へ引き上げるが、星取表(#scoreboard-view)だけは実寸据え置き。
    星取表は横に列が多く、床を上げると右の列がさらに画面外へ押し出されるため、列の見せ方を決める
@@ -649,6 +681,8 @@ body.live-qr-open{overflow:hidden}
     <button type="button" class="btn-primary" id="bulkEntryConfirmBtn" style="width:100%;min-height:48px" disabled>登録を確定する</button>
   </div>
 </div>
+<!-- RELEASE-NOTES-001: 版が上がって最初に開いたときだけ出すお知らせ（既定非表示・閉じたら次の版まで出ない・操作は止めない）。 -->
+<div id="release-notice" class="no-print" role="status" aria-live="polite"></div>
 <div class="container">
   <div class="tab-bar no-print">
     <button type="button" class="tab active" id="tab-reg"><span class="tab-w">参加者</span><span class="tab-w">登録</span></button>
@@ -680,7 +714,7 @@ body.live-qr-open{overflow:hidden}
         <div class="setup-date-note">報告書・印刷・クラウド送信に使う日付です。最終結果タブ「大会報告書」の開催日と同じものです。</div>
       </div>
       <div class="section" id="tournament-kind-section">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
           <h2 style="margin:0;font-size:15px">大会の種類</h2>
           <select id="inp-tournament-kind" style="font-size:16px;padding:4px 8px">
             <option value="normal">📘 通常の大会（名簿とつなぐ）</option>
@@ -707,7 +741,7 @@ body.live-qr-open{overflow:hidden}
            ここを変えるだけで N 回戦制に対応する。開始後(state.started)は誤操作防止のため変更不可＝renderRoundsControl が
            value/disabled/注記を毎描画同期し、選択肢(3〜7＋現在値・#769)も renderRoundsControl が動的生成する。 -->
       <div class="section" id="rounds-config-section">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
           <h2 style="margin:0;font-size:15px">回戦数（全クラス既定）</h2>
           <select id="inp-rounds" style="font-size:16px;padding:4px 8px"></select>
           <span id="rounds-config-note" style="font-size:15px;color:#888"></span>
@@ -917,7 +951,7 @@ body.live-qr-open{overflow:hidden}
     </div>
     <div class="section no-print rep-form" style="margin-top:16px">
       <!-- HELP-UX-002 (#322): 見出し脇「？ ヘルプ」。click は bindReportEvents で openHelpModal('report') に結線。 -->
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
+      <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:12px">
         <h2 style="margin:0">大会報告書</h2>
         <button type="button" id="helpBtnReport" class="btn-sm" title="報告書の作り方をヘルプで表示します" aria-label="報告書の作り方ヘルプ" style="font-size:15px;padding:2px 12px;font-weight:400;white-space:nowrap;min-height:44px">？ ヘルプ</button>
       </div>
@@ -983,7 +1017,7 @@ body.live-qr-open{overflow:hidden}
         <div class="rab-row">
           <button type="button" class="btn-primary" onclick="printResults()" style="flex:1;min-height:46px;padding:8px 6px;font-size:15px;line-height:1.2;white-space:normal;border-radius:8px">対戦成績を印刷 / PDF保存</button>
           <div class="rab-cloud">
-            <button type="button" id="helpBtnCloud" class="btn-sm" title="クラウド送信・取得の意味をヘルプで表示します" aria-label="クラウド送信・取得ヘルプ" style="flex:0 0 auto;min-width:34px;padding:0 9px;font-size:15px;font-weight:600;color:#1F3864;background:#eef2f8;border:1px solid #cdd8ea;border-radius:8px">？</button>
+            <button type="button" id="helpBtnCloud" class="btn-sm" title="クラウド送信・取得の意味をヘルプで表示します" aria-label="クラウド送信・取得ヘルプ" style="flex:0 0 auto;min-width:34px;padding:0 9px;font-size:15px;line-height:1.2;font-weight:600;color:#1F3864;background:#eef2f8;border:1px solid #cdd8ea;border-radius:8px">？</button>
             <button type="button" id="cloudSendBtn" style="flex:1;min-height:46px;padding:8px 6px;font-size:15px;line-height:1.2;white-space:normal;color:#1F3864;background:#fff;border:1.5px solid #1F3864;border-radius:8px;font-family:inherit;cursor:pointer">☁ クラウドへ送信（任意）</button>
           </div>
           <button type="button" class="btn-primary" id="downloadReportBtn" style="flex:1;min-height:46px;padding:8px 6px;font-size:15px;line-height:1.2;white-space:normal;border-radius:8px">報告書を印刷 / PDF保存</button>
@@ -997,6 +1031,8 @@ body.live-qr-open{overflow:hidden}
     <div id="history-content"></div>
   </div>
 </div>
+<!-- RELEASE-NOTES-001: 版番号・更新のお知らせ・個人情報の取り扱い・利用規約（どのタブでも最下部に常設・印刷しない）。中身は renderAppFooter が描く。 -->
+<div id="app-footer" class="no-print"></div>
 
 <script>
 // ============================================================
@@ -10207,6 +10243,17 @@ function generatePairing(cls){
       if(!inRound272[players[so].id])sitOutCount[players[so].id]++;
     }
   }
+  // BYE-COUNT-FIRST-001（作者裁定 2026-12-16）: 抜け番の順番は、まず「実際に不戦勝をもらった回数」で決める。
+  //   sitOut は「その回戦の記録に居ない回数」なので、途中参加の人は参加前の回戦ぶんも数に入る。これだけで決めると、
+  //   不戦勝 0 回の途中参加者より先に、すでに 1 回もらった人が 2 回目の不戦勝になった（Codex 指摘・実行して確認）。
+  //   スイス式の一般的な決まり（すでに不戦勝をもらった人には、もう一度付けない）に合わせ、
+  //   不戦勝の回数（少ない順）→ sitOut（少ない順）の 2 段で並べる。同じ値の人だけを 1 つの層にする。
+  //   不戦勝の回数が同じ人どうしでは従来どおり（途中参加の人は sitOut が大きいので後ろ＝先に対局に入る）。
+  var byeCountBcf=getByeCounts(cls);
+  var waitKeyBcf={};
+  for(var wk=0;wk<players.length;wk++){
+    waitKeyBcf[players[wk].id]=(byeCountBcf[players[wk].id]||0)*1000+(sitOutCount[players[wk].id]||0);
+  }
 
   // 勝ち数降順ソート後、全体を完全ランダムにシャッフル（勝ち数順は維持）
   var sorted=players.slice().sort(function(a,b){return (wins[b.id]||0)-(wins[a.id]||0);});
@@ -10298,8 +10345,8 @@ function generatePairing(cls){
     var waiterOrder272=[];
     for(var wo=0;wo<sorted.length;wo++)waiterOrder272.push(wo);
     waiterOrder272.sort(function(a,b){
-      var sa=sitOutCount[sorted[a].id]||0,sb=sitOutCount[sorted[b].id]||0;
-      if(sa!==sb)return sa-sb;                 // sitOut が少ない選手を先に待機（待機回数を均す＝ローテーション）
+      var sa=waitKeyBcf[sorted[a].id]||0,sb=waitKeyBcf[sorted[b].id]||0;
+      if(sa!==sb)return sa-sb;                 // 不戦勝の回数 → sitOut が少ない選手を先に待機（BYE-COUNT-FIRST-001）
       var wa=wins[sorted[a].id]||0,wb=wins[sorted[b].id]||0;
       if(wa!==wb)return wa-wb;                 // 勝ち数が少ない選手を先に待機（従来意図）
       return a-b;                              // 同値は sorted の既存シャッフル順（実質ランダム）
@@ -10311,9 +10358,9 @@ function generatePairing(cls){
     var paired272=false;
     var tierStart272=0;
     while(!paired272&&tierStart272<waiterOrder272.length){
-      var tierSit272=sitOutCount[sorted[waiterOrder272[tierStart272]].id]||0;
+      var tierSit272=waitKeyBcf[sorted[waiterOrder272[tierStart272]].id]||0;
       var tierEnd272=tierStart272;
-      while(tierEnd272<waiterOrder272.length&&(sitOutCount[sorted[waiterOrder272[tierEnd272]].id]||0)===tierSit272)tierEnd272++;
+      while(tierEnd272<waiterOrder272.length&&(waitKeyBcf[sorted[waiterOrder272[tierEnd272]].id]||0)===tierSit272)tierEnd272++;
       for(var pw1=tierStart272;pw1<tierEnd272;pw1++){          // ①この層で、再戦なしで完全成立する待機を優先
         if(tryPairing272(waiterOrder272[pw1],false)){paired272=true;break;}
       }
@@ -11140,7 +11187,7 @@ function buildCurrentPairingsHtml(cls, roundNum, done){
   if(state.pairings[cls].length===0)return '';
   var html='';
   var duplicatePlayers=getDuplicatePlayersInPairings(cls);
-  html+='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h3>'+roundNum+'回戦 組み合わせ</h3><span style="background:#2E75B6;color:#fff;padding:4px 12px;border-radius:20px;font-size:15px">'+roundNum+' / '+roundsForClass(cls)+'回戦</span></div>';
+  html+='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">'+roundNum+'回戦 組み合わせ</h3><span style="background:#2E75B6;color:#fff;padding:4px 12px;border-radius:20px;font-size:15px">'+roundNum+' / '+roundsForClass(cls)+'回戦</span></div>';
   if(duplicatePlayers.length>0){
     html+='<div class="alert alert-err">同じ選手が複数の対局に入っています：'+escapeHtml(duplicatePlayers.map(function(pid){return getName(pid,cls);}).join('、'))+'</div>';
   }
@@ -11457,16 +11504,22 @@ function buildClassActionBarHtml(cls){
     //   「全員」は全クラスではなく、そのクラス内全員の意味。startTournamentForClass(cls) は当該クラスのみ開始する。
     //   START-FRP-UX-001: 主導線として full-size btn-primary にする（btn-sm を外す）。
     //   START-FRP-UX-003: 部分開始ボタンと縦積みで幅を揃える＝全幅(width:100%)。box-sizing:border-box はグローバル。
+    // CLASS-START-ALIGN-001: 「全員で開始」の段（ボタン＋注記、または開始できない理由の案内）を 1 つの枠 .class-start-slot に入れる。
+    //   枠の高さは equalizeClassStartSlots() が、横に並ぶクラスどうしでそろえる（その下の「部分開始」や見出しの高さが、クラスごとにずれないように）。
+    html+='<div class="class-start-slot" style="flex-basis:100%;display:flex;gap:8px;align-items:center;align-content:flex-start;flex-wrap:wrap">';
     html+='<button type="button" class="btn-primary" id="startBtnClass_'+escapeHtml(cls)+'" style="width:100%">'+escapeHtml(className)+'全員で1局目を開始</button>';
     html+='<span style="font-size:15px;color:#888">※このクラス内の全員で開始します（他クラスは開始しません）</span>';
+    html+='</div>';
   } else if(players.length>=1){
     // START-FRP-UX-002: 未開始だが「全員で1局目を開始」が出せない理由と対処を明示する（黙って消さない）。
     //   条件は上の分岐(players>=2 かつ偶数)の補集合＝奇数(>=3) または 1名。id/文言/開始導線は不変・案内div の純追加。
+    html+='<div class="class-start-slot" style="flex-basis:100%;display:flex;gap:8px;align-items:center;align-content:flex-start;flex-wrap:wrap">';
     if(players.length===1){
       html+='<div class="class-start-note" style="flex-basis:100%;font-size:15px;color:#7a5a00;background:#fff8e1;border:1px solid #ffe08a;border-radius:6px;padding:6px 10px">まだ1名です。もう1名到着すると「全員で1局目を開始」が使えます。下の「部分開始」でも始められます。</div>';
     } else {
       html+='<div class="class-start-note" style="flex-basis:100%;font-size:15px;color:#7a5a00;background:#fff8e1;border:1px solid #ffe08a;border-radius:6px;padding:6px 10px">奇数（'+players.length+'名）のため「'+escapeHtml(className)+'全員で1局目を開始」は表示されません。1名調整して偶数にするか、下の「部分開始」で来ている人から始められます。</div>';
     }
+    html+='</div>';
   }
   // FRP-IMPL-002/003 (FRP-DESIGN-002 §2.3 / §8): 未開始かつ参加者1名以上なら「部分開始」導線を併置。
   //   既存の一括開始(startBtnClass_「全員で1局目を開始」)とは別 id・別導線（偶数/奇数を問わず出す＝奇数でも来た人から開始可）。
@@ -11479,6 +11532,31 @@ function buildClassActionBarHtml(cls){
   }
   html+='</div>';
   return html;
+}
+
+// CLASS-START-ALIGN-001 (作者指摘 2026-12-16): 対局管理の開始前、横に並ぶクラスの箱で「全員で開始」の段の高さをそろえる。
+//   偶数のクラスは「ボタン＋注記」、奇数のクラスは「開始できない理由の案内」で、文の量が違う。そのままだと、
+//   その下の「このクラスを部分開始」と「○クラス」の見出しが、箱ごとに数ピクセルずれる。
+//   やること: 同じ高さに並んでいる枠（.class-start-slot）どうしで、いちばん高いものに min-height を合わせる。
+//   縦に並ぶ幅（スマホ）では枠の上端が違うので何もしない。描画のたびに測り直す（先に解除してから測る）。
+//   見た目だけの処理で、状態（state）にも保存にも触らない。
+function equalizeClassStartSlots(){
+  var grid=document.getElementById('pane-tournament-grid');
+  if(!grid||!grid.querySelectorAll)return;
+  var slots=grid.querySelectorAll('.class-start-slot'),i,rows={},key,r;
+  for(i=0;i<slots.length;i++)slots[i].style.minHeight='';
+  for(i=0;i<slots.length;i++){
+    r=slots[i].getBoundingClientRect();
+    if(!(r.width>0&&r.height>0))continue;   // 見えていない（別のタブ）ときは測らない
+    key=String(Math.round(r.top));
+    if(!rows[key])rows[key]={max:0,list:[]};
+    rows[key].list.push(slots[i]);
+    if(r.height>rows[key].max)rows[key].max=r.height;
+  }
+  for(key in rows){
+    if(!Object.prototype.hasOwnProperty.call(rows,key)||rows[key].list.length<2)continue;
+    for(i=0;i<rows[key].list.length;i++)rows[key].list[i].style.minHeight=Math.ceil(rows[key].max)+'px';
+  }
 }
 
 // ROUND-CLASS-START-004b: class action bar の click handler を bind する。
@@ -11579,7 +11657,7 @@ var HELP_TEXTS={
     title:'順位の見方ヘルプ',
     lines:[
       '順位は ①勝数(A) → ②B（対戦相手の勝数合計）→ ③C（勝った相手の勝数合計）の順で決まります。B・Cは「強い相手と多く戦ったか／強い相手に勝ったか」を表します。',
-      'A・B・Cがすべて同じ2人は、直接対決で勝った方が上位です。',
+      'A・B・Cがすべて同じ2人は、直接対決で勝った方が上位です。同じ人が3人以上いるときは、その人たちどうしの対局の成績（勝ち−負け）で決めます。',
       '直接対決が1勝1敗（決着なし）や、まだ対戦していない場合は同順位になり、最終的にくじ引きで決めます。',
       '「（途中経過）」は全局が終わる前の暫定順位です。全局が終わると「最終結果」に変わります。',
       '表の「負数」は対局数から勝数を引いた負け数です（B・Cは最終的な勝数で計算します）。'
@@ -12693,6 +12771,13 @@ function loadCloudDeps(){
 // U-1 (UX-P1 / #343): クラウド結果 status の種別判定（純関数・キーワード分類）。
 //   成功/失敗/警告(⚠)/案内/送信中 を分け、applyCloudStatus が色クラスを当てる。
 //   優先順: err(失敗/エラー) > warn(⚠) > ok(送信/取得しました) > pending(…中) > info。
+// CLOUD-EXPORT-001: クラウドには自動の控えが無いので、送信のたびに書き出しを案内する（書き出すボタンはクラウド管理の幹事管理にある）。
+var CLOUD_EXPORT_NUDGE='　クラウドの控えは「クラウド管理」→「幹事管理」で書き出せます（オーナー・管理者）。';
+function appendCloudExportNudge(base,warn){
+  var s=String(base==null?'':base);
+  if(warn||s.indexOf('\u26a0')>=0)return s;
+  return s+CLOUD_EXPORT_NUDGE;
+}
 function classifyCloudStatusKind(msg){
   var s=(msg==null)?'':String(msg);
   if(s==='')return 'none';
@@ -13778,6 +13863,8 @@ function sendTournamentToCloud(setStatus){
                 if(c.skipped)base+=_unlinkedSkippedNote(c.skipped);
                 if(_attrRes&&_attrRes.note)base+=_attrRes.note;   // #853: 属性を読めなかった送信は黙らない
                 if(res.warn){ base='⚠ 一部の結果を送信できませんでした：未解決 '+(c.unresolved||0)+' 名。'+base+' 支部マスタへ紐付けてから再送してください（冪等・運営は続行できます）'; }
+                // CLOUD-EXPORT-001: 送信がそのまま済んだときだけ、控えの書き出しを 1 行で案内する（⚠ があるときはそちらを優先して足さない）。
+                base=appendCloudExportNudge(base,!!res.warn);
                 setStatus(base);
                 // SAVE-STATUS-BAR-001: クラウド送信成功（res.ok・warn 含む＝送信自体は実行済み）の時刻を記録（fail-soft）。
                 markSaveStatus('cloud');
@@ -13943,6 +14030,23 @@ function _resultsRankBadgeHtml(rank){
   return rank===1?'<span class="badge b1">1位</span>':rank===2?'<span class="badge b2">2位</span>':rank===3?'<span class="badge b3">3位</span>':rank+'位';
 }
 
+// RESULT-CARD-OPP-NAME-001 (作者裁定 2026-12-16): スマホ用カードの回戦のマスに出す、対戦相手の名前。
+//   マスは幅が狭く、氏名は 2 行になる。これまでは <ruby>（ふりがな付き）を 1 つで出していたので、姓の途中で折れ（「長谷／川 勇気」）、
+//   ふりがなも文字数の割合で 2 行に分かれて、漢字と読みが合わなくなっていた。
+//   ふりがなは空白を除いて保存している（normalizeYomi）ので、姓と名のどこで読みが分かれるかは分からない＝ふりがなを正しく 2 行に分ける方法が無い。
+//   決めたこと: このマスではふりがなを出さない。番号・姓・名（＋相手の勝数）を 1 行ずつにし、姓と名の間（氏名の空白）でだけ改行する。
+//     相手の読みは、その相手自身のカードの上部（ふりがな付き）で確認できる。パソコン用の表（buildResultsRoundCellDesktopHtml）は変えない。
+//   氏名に空白が無いときは、番号の行と氏名の行の 2 行。1 つの部分がマスより長いときは、切らずにその中で折り返す（nowrap にしない）。
+function buildResultsOppNameMobileHtml(oppId, cls, oppWins){
+  var d=_resolvePlayerDisplay(oppId,cls);
+  var parts=String(d.name==null?'':d.name).replace(/^[\s\u3000]+|[\s\u3000]+$/g,'').split(/[\s\u3000]+/);
+  var h='<span class="rc-opp-no" style="display:block">'+escapeHtml(d.entryNo)+'</span>';
+  for(var i=0;i<parts.length;i++){
+    h+='<span class="rc-opp-part" style="display:block">'+escapeHtml(parts[i])+(i===parts.length-1?'('+oppWins+')':'')+'</span>';
+  }
+  return h;
+}
+
 // 1ラウンド分のセル(スマホ用カード形式)
 function buildResultsRoundCellMobileHtml(cls, playerId, roundIdx, wins){
   var core=_buildResultsRoundCellCore(cls, playerId, roundIdx, wins);
@@ -13959,7 +14063,7 @@ function buildResultsRoundCellMobileHtml(cls, playerId, roundIdx, wins){
   return '<div style="background:#fff;border:1px solid #ddd;border-radius:6px;padding:4px 2px;font-size:15px;text-align:center;flex:1;min-width:0;overflow:hidden">'
     +'<div style="color:#888;font-size:15px;margin-bottom:2px">'+(roundIdx+1)+'回戦</div>'
     +'<div style="font-weight:bold;color:'+markColor+';font-size:16px;line-height:1">'+core.markStr+'</div>'
-    +'<div style="color:#555;font-size:15px;margin-top:2px">'+nameWithNoRubyHtml(core.oppId,cls)+'('+core.oppWins+')</div>'
+    +'<div style="color:#555;font-size:15px;margin-top:2px;line-height:1.35">'+buildResultsOppNameMobileHtml(core.oppId,cls,core.oppWins)+'</div>'
     +'</div>';
 }
 
@@ -13971,7 +14075,9 @@ function buildResultsRoundCellDesktopHtml(cls, playerId, roundIdx, wins){
   var markColor=core.won?'#27500A':'#222';
   // FONT-FLOOR-001: <small> は font-size 未指定だとブラウザ既定の smaller（実測 12.5px）になる。
   //   同じ表の B/C 見出しの <small> と同様に実寸を明示して床 15px を満たす（値の追加のみ）。
-  return '<td><span style="font-weight:bold;color:'+markColor+'">'+core.markStr+'</span><br><small style="color:#333;font-size:15px">'+nameWithNoRubyHtml(core.oppId,cls)+'('+core.oppWins+')</small></td>';
+  // RESULT-CARD-OPP-NAME-001: 対戦相手はスマホ用のマスと同じ出し方（ふりがななし・番号／姓／名を 1 行ずつ）。
+  //   長い氏名だと、この列でも <ruby> が 2 行に折れて、ふりがなが漢字と合わなくなっていた（作者裁定 2026-12-16）。
+  return '<td><span style="font-weight:bold;color:'+markColor+'">'+core.markStr+'</span><br><small style="color:#333;font-size:15px;display:inline-block;line-height:1.35">'+buildResultsOppNameMobileHtml(core.oppId,cls,core.oppWins)+'</small></td>';
 }
 
 // スマホ向け表示全体(カードのリスト)
@@ -15028,7 +15134,7 @@ function buildPrintResultsHtml(){
   //   buildPdfDocHeaderHtml は未入力項目を安全にスキップする（崩れない）。
   var html='<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">'
     +'<title>'+escapeHtml(fileTitleName)+'</title>'
-    +'<style>@page{size:A4;margin:10mm}'
+    +'<style>@page{size:A4;margin:10mm}ruby{white-space:nowrap}'
     +'body{font-family:sans-serif;font-size:13px;padding:16px}'
     +'h2{font-size:16px;color:#1F3864;border-left:4px solid #1F3864;padding-left:10px;margin-bottom:8px}'
     +'.doc-header{border-bottom:2px solid #1F3864;padding-bottom:8px;margin-bottom:12px}'
@@ -15157,7 +15263,7 @@ function printPairings(){
   var headerRight=headerMetaParts.length?escapeHtml(headerMetaParts.join('　／　')):'';
   var html='<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">'
     +'<title>'+escapeHtml(fileTitleName)+'</title>'
-    +'<style>@page{size:A4;margin:10mm}'
+    +'<style>@page{size:A4;margin:10mm}ruby{white-space:nowrap}'
     +'body{font-family:sans-serif;font-size:13px;padding:16px;color:#222}'
     +'.doc-head{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #1F3864;padding-bottom:6px;margin-bottom:12px}'
     +'.doc-title{font-size:18px;font-weight:bold;color:#1F3864}'
@@ -15365,7 +15471,7 @@ function buildReportHtml(){
 
   var html='<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">'
     +'<title>'+escapeHtml(reportTitleWithSuffix)+'</title>'
-    +'<style>@page{size:A4;margin:10mm}'
+    +'<style>@page{size:A4;margin:10mm}ruby{white-space:nowrap}'
     +'body{font-family:sans-serif;font-size:13px;padding:20px}'
     +'table{border-collapse:collapse;width:100%}'
     +'tr,td{page-break-inside:avoid}'
@@ -18656,6 +18762,253 @@ function renderHistoryDetail(tid){
   if(delBtn)delBtn.addEventListener('click',function(){deleteArchiveTournamentUI(tid);});
 }
 
+
+// ============================================================
+// RELEASE-NOTES-001: 版番号の表示・更新のお知らせ・版が上がった直後の 1 回だけのお知らせ
+//   - RELEASE_NOTES の先頭がこのアプリの版。利用者に見える変更を入れる PR は、ここの先頭の版に
+//     利用者向けの説明を 1〜3 行足す（docs/changelog.d の「利用者向け:」行と test が突き合わせる）。
+//   - 先頭の版の date が '' のあいだは「まだ本番に出していない版」。本番に出す日に date を入れる
+//     （scripts/release_notes_check.js が、出す番号＝先頭の v・date あり・index.html / sw.js の番号一致を確かめる）。
+//   - 文面は利用者向けの言葉で書く（Issue 番号・関数名・内部用語を書かない）。
+//   - 保存スキーマ（state）は触らない。「どの版まで見たか」は専用キーに数字 1 つだけ持つ
+//     （リセット・バックアップの対象外＝大会データを消しても同じお知らせが出直さない）。
+// ============================================================
+var RELEASE_NOTES=[
+  { v:164, date:'2026-12-17', items:[
+    '画面のいちばん下に、いま使っている版の番号を表示するようにしました。',
+    '版の番号を押すと、これまでの変更点（更新のお知らせ）を読めます。',
+    '「個人情報の取り扱い」と「利用規約」を、画面のいちばん下から読めるようにしました。',
+    'クラウド管理の「幹事管理」に、クラウドのデータを書き出すボタンを付けました（オーナー・管理者）。クラウドのデータが消えたときに戻すための控えです。',
+    'マニュアル（はじめての運営マニュアル・当日マニュアル）を、いまのアプリに合わせて直しました。画面写真もすべて撮り直しています。',
+    '画面の細かいずれを直しました（見出しとボタンの高さ、対局管理のクラスの箱、最終結果での名前とふりがなの折り返し）。',
+    '途中から参加した人がいるときも、抜け番（不戦勝）は、組み合わせを作る時点で、まだ不戦勝をもらっていない人から選ぶようにしました。',
+    'マニュアルに、回戦数の決め方（3〜7回戦から選べる・クラスごとに変えられる・始める前に決める）を書き足しました。'
+  ]},
+  { v:163, date:'2026-12-16', items:[
+    '開催日を「参加者登録」タブの「大会の設定」で入力できるようにしました。開催日が今日と違うまま始めようとすると、お知らせが出ます。',
+    '人数が奇数のクラスで、回戦を確定したときに待機が1名だけなら、その人は不戦勝（1勝）になります。',
+    '抜け番（不戦勝）は、まだ抜けていない人から順に回るようにしました。同じ人に続けて付くことはありません。',
+    '順位の決め方を直しました。勝数・B・C がすべて同じ人が3人以上いるときは、その人たちどうしの対局の成績で順位を決めます。それも同じなら同順位です。',
+    '2台で級を分担してクラウドへ送ったとき、「クラウドの過去大会」の星取表に両方の級が残るようにしました。',
+    'クラウド管理の画面で、幹事の役割を「編集」から変えられるようにしました。'
+  ]},
+  { v:162, date:'2026-12-12', items:[
+    '報告書の設定から「FAX番号」の欄をなくしました（報告書には出ていなかった項目です）。'
+  ]}
+];
+var RELEASE_SEEN_KEY='shogi_release_seen_v1';
+
+// 純関数: いまの版（RELEASE_NOTES の先頭）。壊れていれば null。
+function getCurrentRelease(){
+  var r=(typeof RELEASE_NOTES!=='undefined'&&Array.isArray(RELEASE_NOTES)&&RELEASE_NOTES.length)?RELEASE_NOTES[0]:null;
+  return (r&&typeof r.v==='number'&&Array.isArray(r.items))?r:null;
+}
+// 純関数: '2026-12-16' → '2026年12月16日'。形が違えば ''。
+function formatReleaseDate(ymd){
+  var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof ymd==='string'?ymd:'');
+  if(!m)return '';
+  return m[1]+'年'+parseInt(m[2],10)+'月'+parseInt(m[3],10)+'日';
+}
+// 純関数: 「版 163（2026年12月16日）」。日付が無ければ「版 164」。
+function formatReleaseLabel(rel){
+  if(!rel)return '';
+  var d=formatReleaseDate(rel.date);
+  return '版 '+rel.v+(d?'（'+d+'）':'');
+}
+// 純関数: 画面最下部の HTML。
+function buildAppFooterHtml(){
+  var rel=getCurrentRelease();
+  var h='<div class="af-row">';
+  if(rel){
+    h+='<span id="app-version-label">'+escapeHtml(formatReleaseLabel(rel))+'</span>';
+    h+='<button type="button" id="app-footer-notes" class="af-link">更新のお知らせ</button>';
+  }
+  h+='<a class="af-link" id="app-footer-privacy" href="docs/privacy.html" target="_blank" rel="noopener">個人情報の取り扱い</a>';
+  h+='<a class="af-link" id="app-footer-terms" href="docs/terms.html" target="_blank" rel="noopener">利用規約</a>';
+  h+='</div>';
+  return h;
+}
+function bindAppFooterEvents(){
+  var b=document.getElementById('app-footer-notes');
+  if(b)b.addEventListener('click',function(){openReleaseNotesModal();});
+}
+// 画面下に固定される操作の帯（受付・最終結果）に、最下部の行が隠れないよう、帯の高さぶんだけ下に余白を取る。
+//   帯はタブや画面幅で出たり消えたり・高さが変わったりするので、その時点の実寸を測る（数字を決め打ちしない）。
+var APP_FOOTER_FIXED_BARS=['regActionBar','resultActionBar'];
+function adjustAppFooterSpace(){
+  var el=document.getElementById('app-footer');
+  if(!el)return;
+  var need=0;
+  for(var i=0;i<APP_FOOTER_FIXED_BARS.length;i++){
+    var bar=document.getElementById(APP_FOOTER_FIXED_BARS[i]);
+    if(!bar||!bar.getBoundingClientRect)continue;
+    var r=bar.getBoundingClientRect();
+    if(r.height>0&&r.width>0&&r.height>need)need=Math.ceil(r.height);
+  }
+  var want=need?(need+12)+'px':'';
+  if(el.style.paddingBottom!==want)el.style.paddingBottom=want;
+}
+var _appFooterSpaceBound=false;
+function bindAppFooterSpace(){
+  if(_appFooterSpaceBound)return;
+  _appFooterSpaceBound=true;
+  var later=function(){ setTimeout(function(){ adjustAppFooterSpace(); equalizeClassStartSlots(); },0); };
+  // タブの切り替えも、帯が出る・消える操作も、すべてタップが起点なので、タップのあとに測り直す。
+  document.addEventListener('click',later);
+  window.addEventListener('resize',later);
+}
+function renderAppFooter(){
+  var el=document.getElementById('app-footer');
+  if(!el)return;
+  // 参加者向けの表示（星取表・ライブ配信の閲覧ルート）には出さない。そこは参加者が見る画面で、
+  //   押せるものを増やさない決まり（#833 待機画面・終了画面のボタンは 1 つ）を守る。
+  if(typeof isScoreboardRoute==='function'&&isScoreboardRoute()){ el.innerHTML=''; return; }
+  el.innerHTML=buildAppFooterHtml();
+  bindAppFooterEvents();
+  bindAppFooterSpace();
+  adjustAppFooterSpace();
+}
+// 純関数: 更新のお知らせ（全部の版・新しい順）のモーダル HTML。ヘルプのモーダル（buildHelpModalHtml）と同じ見た目。
+function buildReleaseNotesModalHtml(){
+  var notes=(typeof RELEASE_NOTES!=='undefined'&&Array.isArray(RELEASE_NOTES))?RELEASE_NOTES:[];
+  var html='<div class="rnm-card" role="dialog" aria-modal="true" aria-labelledby="release-notes-title">';
+  html+='<div class="rnm-head">';
+  html+='<h3 id="release-notes-title" class="rnm-title">更新のお知らせ</h3>';
+  html+='<button type="button" id="release-notes-close-x" class="btn-sm btn-outline-primary rnm-x" aria-label="更新のお知らせを閉じる">✕ 閉じる</button>';
+  html+='</div>';
+  for(var i=0;i<notes.length;i++){
+    var r=notes[i];
+    if(!r||typeof r.v!=='number'||!Array.isArray(r.items))continue;
+    html+='<h4 class="rnm-ver">'+escapeHtml(formatReleaseLabel(r))+(i===0?' ← いまの版':'')+'</h4>';
+    html+='<ul class="rnm-list">';
+    for(var j=0;j<r.items.length;j++)html+='<li>'+escapeHtml(String(r.items[j]))+'</li>';
+    html+='</ul>';
+  }
+  html+='<div class="rnm-note">これより前の版の変更点は、ここには載せていません。</div>';
+  html+='<div class="rnm-foot">';
+  html+='<button type="button" id="release-notes-close" class="btn-sm rnm-close">閉じる</button>';
+  html+='</div></div>';
+  return html;
+}
+// モーダルを開いている間は、キーボードの操作を中に閉じ込める（裏の運営画面のボタンを Tab＋Enter で押せないようにする）。
+//   やり方は一括編集のモーダル（openBulkEditModalDialog）と同じ: 裏側を inert にし、Tab を中で巡回させ、Esc で閉じる。
+//   閉じたら、開く前にフォーカスがあった要素（＝「更新のお知らせ」のボタン）へ戻す。
+var _releaseNotesInerted=[];
+var _releaseNotesOpener=null;
+function _releaseNotesFocusable(modal){
+  var out=[], els=modal.querySelectorAll('button,a[href],input,select,textarea,[tabindex]');
+  for(var i=0;i<els.length;i++){ if(!els[i].disabled&&els[i].getAttribute('tabindex')!=='-1')out.push(els[i]); }
+  return out;
+}
+function _releaseNotesKeydown(e){
+  var modal=document.getElementById('release-notes-modal');
+  if(!modal){ closeReleaseNotesModal(); return; }   // 別の経路で DOM だけ消えたときの後始末
+  var k=e.keyCode||e.which;
+  if(k===27){ if(e.preventDefault)e.preventDefault(); closeReleaseNotesModal(); return; }
+  if(k!==9)return;
+  var items=_releaseNotesFocusable(modal);
+  if(!items.length)return;
+  var first=items[0], last=items[items.length-1], a=document.activeElement;
+  if(!modal.contains(a)){ if(e.preventDefault)e.preventDefault(); try{first.focus();}catch(err){} return; }
+  if(e.shiftKey&&a===first){ if(e.preventDefault)e.preventDefault(); try{last.focus();}catch(err){} }
+  else if(!e.shiftKey&&a===last){ if(e.preventDefault)e.preventDefault(); try{first.focus();}catch(err){} }
+}
+// 閉じ口は 1 本（DOM を消すだけだと inert と keydown が残る）。何度呼んでもよい。
+function closeReleaseNotesModal(){
+  var m=document.getElementById('release-notes-modal');
+  if(m&&m.remove)m.remove();
+  try{ document.removeEventListener('keydown',_releaseNotesKeydown,true); }catch(e){}
+  for(var i=0;i<_releaseNotesInerted.length;i++){ try{ _releaseNotesInerted[i].removeAttribute('inert'); }catch(e2){} }
+  _releaseNotesInerted=[];
+  var op=_releaseNotesOpener; _releaseNotesOpener=null;
+  if(op&&op.focus&&document.body.contains(op)){ try{ op.focus(); }catch(e3){} }
+}
+function openReleaseNotesModal(){
+  closeReleaseNotesModal();
+  _releaseNotesOpener=document.activeElement||null;
+  var modal=document.createElement('div');
+  modal.id='release-notes-modal';
+  modal.innerHTML=buildReleaseNotesModalHtml();
+  document.body.appendChild(modal);
+  var kids=document.body.children;
+  for(var i=0;i<kids.length;i++){
+    var el=kids[i];
+    if(el===modal)continue;
+    if(el.hasAttribute&&el.hasAttribute('inert'))continue;   // 元から inert のものは触らない
+    try{ el.setAttribute('inert',''); _releaseNotesInerted.push(el); }catch(e){}
+  }
+  try{ document.addEventListener('keydown',_releaseNotesKeydown,true); }catch(e){}
+  var c1=document.getElementById('release-notes-close'); if(c1)c1.addEventListener('click',closeReleaseNotesModal);
+  var c2=document.getElementById('release-notes-close-x'); if(c2)c2.addEventListener('click',closeReleaseNotesModal);
+  modal.addEventListener('click',function(e){ if(e&&e.target===modal)closeReleaseNotesModal(); });
+  if(c2&&c2.focus){ try{c2.focus();}catch(e){} }
+}
+// 「どの版まで見たか」。読めない・壊れているときは null（＝分からない）。
+function readReleaseSeen(){
+  try{
+    var raw=localStorage.getItem(RELEASE_SEEN_KEY);
+    if(raw==null)return null;
+    var n=parseInt(raw,10);
+    return (isFinite(n)&&n>0&&String(n)===String(raw))?n:null;
+  }catch(e){ return null; }
+}
+function writeReleaseSeen(v){
+  try{ localStorage.setItem(RELEASE_SEEN_KEY,String(v)); return true; }catch(e){ return false; }
+}
+// この端末に、アプリを前から使っていた形跡があるか（起動処理が既定値を書き込む前に呼ぶ）。
+function releaseHadExistingData(){
+  try{
+    return localStorage.getItem(STORAGE_KEY)!=null||localStorage.getItem(BRANCH_MASTER_KEY)!=null||localStorage.getItem(ARCHIVE_KEY)!=null;
+  }catch(e){ return false; }
+}
+// 純関数: お知らせを出すか・「見た」と記録するかを決める。
+//   seen=null かつ 使っていた形跡なし → はじめての人。出さずに記録だけする（最初から今の版なので知らせることが無い）。
+//   seen=null かつ 形跡あり           → この仕組みが入る前から使っていた人。出す。
+//   seen <  今の版                    → 版が上がった。出す。
+//   seen >= 今の版                    → 出さない。
+function decideReleaseNotice(seen,hadData,current){
+  if(typeof current!=='number'||!(current>0))return {show:false,mark:false};
+  if(seen==null)return hadData?{show:true,mark:false}:{show:false,mark:true};
+  if(seen<current)return {show:true,mark:false};
+  return {show:false,mark:false};
+}
+// 純関数: お知らせの帯の HTML（変更点は 3 行まで。残りは「くわしく見る」へ）。
+function buildReleaseNoticeHtml(rel){
+  if(!rel)return '';
+  var max=3, n=rel.items.length;
+  var h='<div class="rn-head">新しい版になりました（'+escapeHtml(formatReleaseLabel(rel))+'）</div><ul>';
+  for(var i=0;i<n&&i<max;i++)h+='<li>'+escapeHtml(String(rel.items[i]))+'</li>';
+  if(n>max)h+='<li>ほか '+(n-max)+' 件</li>';
+  h+='</ul><div class="rn-actions">';
+  h+='<button type="button" id="release-notice-more" class="btn-sm btn-outline-primary">くわしく見る</button>';
+  h+='<button type="button" id="release-notice-close" class="btn-sm rn-plain">閉じる</button>';
+  h+='</div>';
+  return h;
+}
+function dismissReleaseNotice(){
+  var rel=getCurrentRelease();
+  if(rel)writeReleaseSeen(rel.v);
+  var el=document.getElementById('release-notice');
+  if(el){ el.style.display='none'; el.innerHTML=''; }
+}
+// 起動時に 1 回。参加者向けの表示（星取表・ライブ配信の閲覧ルート）では何もしない（幹事の端末だけの話）。
+function initReleaseNotice(hadData){
+  var rel=getCurrentRelease();
+  if(!rel)return;
+  if(typeof isScoreboardRoute==='function'&&isScoreboardRoute())return;
+  var d=decideReleaseNotice(readReleaseSeen(),!!hadData,rel.v);
+  if(d.mark)writeReleaseSeen(rel.v);
+  if(!d.show)return;
+  var el=document.getElementById('release-notice');
+  if(!el)return;
+  el.innerHTML=buildReleaseNoticeHtml(rel);
+  el.style.display='block';
+  var more=document.getElementById('release-notice-more');
+  if(more)more.addEventListener('click',function(){ dismissReleaseNotice(); openReleaseNotesModal(); });
+  var cl=document.getElementById('release-notice-close');
+  if(cl)cl.addEventListener('click',dismissReleaseNotice);
+}
+
 // 当日UX: localStorage の自動退避（eviction）を抑止＝大会途中の消失耐性。失敗は無視。起動時に一度要求（DOM 非依存）。
 try{ if(typeof navigator!=='undefined'&&navigator.storage&&navigator.storage.persist)navigator.storage.persist(); }catch(e){}
 document.addEventListener('DOMContentLoaded',function(){
@@ -18663,11 +19016,16 @@ document.addEventListener('DOMContentLoaded',function(){
   bindRegistrationEvents();
   bindTabEvents();
   bindReportEvents();
+  var _hd=releaseHadExistingData();
   initApp();
   if(typeof bootAuthCallback==='function')bootAuthCallback(); // #645 Slice3: 帰着時のみ早期確立（routing 前）
   initScoreboard();
   // B-3c-auto (#343): 起動時 auto-pull（非ブロッキング・無音・fail-soft）。描画完了後に次 tick で実行。
   if(typeof scheduleAutoPullMembers==='function')scheduleAutoPullMembers();
+  // RELEASE-NOTES-001: 版番号・更新のお知らせ・規約へのリンク（最下部）と、版が上がった直後の 1 回だけのお知らせ。
+  //   _hd（前から使っていた形跡があるか）は、initApp が既定値を書き込む前に上で取ってある。
+  renderAppFooter();
+  initReleaseNotice(_hd);
 });
 </script>
 </body>
