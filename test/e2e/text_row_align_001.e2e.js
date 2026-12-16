@@ -7,7 +7,11 @@
 //     部品 = 行の直下に並ぶボタン・入力欄・選択欄・リンクで、高さか縦の中心が 0.5〜8px ずれているもの
 //     ふりがな = ふりがな付きの氏名（<ruby>）が 2 行以上に折れているもの（ふりがなが漢字と合わなくなる）
 //   見る画面: 下の「通った画面」に全部出す（印刷用の文書 3 種＝現在の組み合わせ・対戦成績・大会報告書 も、A4 の印刷幅で開いて見る）。1 つでも開けなければ失敗にする（黙って飛ばさない）。幅 1000px と 375px。
+//   氏名の組は 2 つ: ふつうの長さ（最長 8 文字）と、とても長い氏名（14 文字）を 1 人入れた組。後者は氏名の出る画面だけを通る。
+//   測るときは書体を 1 つ（IPAGothic）にそろえる（理由は ONE_FONT の説明）。
 //   保証しないこと:
+//     ・絵文字や記号（📱 ☰ ☁ など）を含む文字の高さ（別の書体で描かれ、機械ごとに 0.5px ほど動くので比べない）。ボタンどうしの高さは見る
+//     ・iPhone・Mac・Windows の実際の書体での 1px 未満の差（測るのは IPAGothic）
 //     ・行として組まれていない（flex・grid でない）並びのずれ／文字の大きさが違う要素どうしの見た目
 //     ・参加者向けのライブ配信の画面（クラウドからの受信が要る。別のテスト live_* が画面を持つ）
 //     ・Safari での見え方（このテストは Chromium）
@@ -22,12 +26,30 @@ const SAVE = process.env.SAVE_DIR || '';
 
 // 目で見て「そろえる対象ではない」と確かめたもの。理由を必ず書く。
 const ALLOW = [
-  // 対局管理の開始前: A クラスと B クラスは別々の箱（上の案内の量が違う）なので、その下の見出しの高さは箱ごとに決まる。
-  //   箱の中身をそろえるには箱の組み方から変える必要がある（別件として作者に報告済み 2026-12-16）。
+  // クラウド管理の幹事一覧の上の帯: 太字の「選択 0件」と、ふつうの太さのボタンの文字。測るのに使う書体（IPAGothic）では 0.9px、
+  //   Noto Sans CJK では 0.3px 未満＝書体しだいで 1px 未満動く。クラウド管理のこの帯は今回の変更の外（作者に報告済み 2026-12-16）。
+  { a: /^SPAN#orgSelCount/, b: /^BUTTON#bulk/, why: 'クラウド管理の「選択 0件」とボタン: 書体しだいで 1px 未満ずれる' },
 ];
+
+// 書体を 1 つにそろえてから測る。
+//   アプリの指定は 'Hiragino Sans','Meiryo',sans-serif。iPhone・Mac・Windows では英数字も日本語も同じ書体で描かれるが、
+//   テストを回す機械（Linux）にはどちらも無く、英数字と日本語が別々の書体になる。すると「vs」と「修正」のように
+//   英数字だけの文字と日本語の文字が 1px ずれて見え、機械に入っている書体しだいで結果が変わっていた
+//   （手元では 0 件・GitHub の自動テストでは赤、の原因。2026-12-16）。
+//   そこで、英数字・かな・漢字を 1 つで持つ IPAGothic（Playwright がブラウザと一緒に入れる書体）を全部の文字に当てて測る。
+//   これで見つかるのは、アプリの指定（行の高さ・余白・そろえ方）が原因のずれだけになる。IPAGothic が無い機械では失敗にする。
+const ONE_FONT = () => {
+  if (document.getElementById('__one_font')) return false;
+  const cv = document.createElement('canvas').getContext('2d'); const T = 'mmmmlli10 あいう漢字';
+  const w = (f) => { cv.font = '40px ' + f; return cv.measureText(T).width; };
+  if (w('IPAGothic,serif') === w('serif') && w('IPAGothic,monospace') === w('monospace')) throw new Error('この機械に IPAGothic が無い（書体をそろえられないので測れない）');
+  const st = document.createElement('style'); st.id = '__one_font'; st.textContent = '*{font-family:IPAGothic !important}';
+  document.head.appendChild(st); window.dispatchEvent(new Event('resize')); void document.body.offsetHeight; return true;
+};
 
 const SCAN = () => {
   const out = [];
+  const PICT = /[\u2190-\u21FF\u2300-\u27BF\u2B00-\u2BFF\uD83C-\uD83E]/;
   const vis = (e) => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && parseFloat(cs.opacity) > 0.05; };
   const name = (e) => e.tagName + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' && e.className ? '.' + e.className.split(' ')[0] : '');
   const label = (e) => name(e) + ':' + (e.tagName === 'INPUT' || e.tagName === 'SELECT' ? '' : e.textContent.trim().slice(0, 12));
@@ -45,6 +67,7 @@ const SCAN = () => {
       const a = leaves[i], b = leaves[j];
       if (a.cs.fontSize !== b.cs.fontSize || a.cs.fontFamily !== b.cs.fontFamily) continue;
       if (a.c.contains(b.c) || b.c.contains(a.c)) continue;
+      if (PICT.test(a.c.textContent) || PICT.test(b.c.textContent)) continue;   // 絵文字・記号を含む文字は比べない（下の「保証しないこと」）
       const ov = Math.min(a.t.bottom, b.t.bottom) - Math.max(a.t.top, b.t.top);
       if (ov < Math.min(a.t.height, b.t.height) * 0.5) continue;
       const d = Math.abs((a.t.top + a.t.bottom) / 2 - (b.t.top + b.t.bottom) / 2);
@@ -65,7 +88,7 @@ const SCAN = () => {
     const base = [...rb.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim())[0]; if (!base) return;
     const g = document.createRange(); g.selectNodeContents(base);
     const tops = {}; [...g.getClientRects()].forEach((r) => { if (r.width > 1) tops[Math.round(r.top)] = 1; });
-    if (Object.keys(tops).length > 1) { const r = rb.getBoundingClientRect(); const host = rb.closest('[id]'); out.push({ kind: 'ふりがな', d: Object.keys(tops).length + ' 行に折れている', a: 'RUBY:' + rb.textContent.trim().slice(0, 14), b: '（' + (host ? '#' + host.id : '') + '）', key: 'ruby|' + (host ? host.id.replace(/[0-9]+/g, 'N') : '') + '|' + (rb.parentNode.className || rb.parentNode.tagName), box: { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height } }); }
+    if (Object.keys(tops).length > 1) { const r = rb.getBoundingClientRect(); const host = rb.closest('[id]'); out.push({ kind: 'ふりがな', d: Object.keys(tops).length + ' 行に折れている', a: 'RUBY:' + rb.textContent.trim().slice(0, 14), b: '（' + (host ? '#' + host.id : '') + '）', key: 'ruby|' + rb.textContent.trim().slice(0, 4) + '|' + (host ? host.id.replace(/[0-9]+/g, 'N') : '') + '|' + (rb.parentNode.className || rb.parentNode.tagName), box: { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height } }); }
   });
   // はみ出し = ふりがな付きの氏名が、入っている箱（はみ出しを切る箱・画面）の外に出ているもの
   document.querySelectorAll('ruby').forEach((rb) => {
@@ -74,27 +97,52 @@ const SCAN = () => {
     while (p && p !== document.body) { const cs = getComputedStyle(p); if (/(hidden|clip|auto|scroll)/.test(cs.overflowX)) { lim = p; break; } p = p.parentNode; }
     const lr = lim ? lim.getBoundingClientRect() : { left: 0, right: document.documentElement.clientWidth };
     const scrolls = lim && /(auto|scroll)/.test(getComputedStyle(lim).overflowX);
-    if (!scrolls && (r.right > lr.right + 1 || r.left < lr.left - 1)) { const host = rb.closest('[id]'); out.push({ kind: 'はみ出し', d: (r.right - lr.right).toFixed(0) + 'px 外', a: 'RUBY:' + rb.textContent.trim().slice(0, 14), b: '（' + (host ? '#' + host.id : '') + '）', key: 'rubyover|' + (host ? host.id.replace(/[0-9]+/g, 'N') : '') + '|' + (rb.parentNode.className || rb.parentNode.tagName), box: { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height } }); }
+    if (!scrolls && (r.right > lr.right + 1 || r.left < lr.left - 1)) { const host = rb.closest('[id]'); out.push({ kind: 'はみ出し', d: (r.right - lr.right).toFixed(0) + 'px 外', a: 'RUBY:' + rb.textContent.trim().slice(0, 14), b: '（' + (host ? '#' + host.id : '') + '）', key: 'rubyover|' + rb.textContent.trim().slice(0, 4) + '|' + (host ? host.id.replace(/[0-9]+/g, 'N') : '') + '|' + (rb.parentNode.className || rb.parentNode.tagName), box: { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height } }); }
+  });
+  // 箱からのはみ出し = ふりがな付きの氏名が、入っている箱（ボタン・表のマス・枠線や地色のある箱）の外に出ているもの
+  document.querySelectorAll('ruby').forEach((rb) => {
+    if (!vis(rb)) return;
+    const r = rb.getBoundingClientRect(); let p = rb.parentNode, bx = null;
+    while (p && p !== document.body) { const cs = getComputedStyle(p); const boxy = /^(BUTTON|TD|TH|LI)$/.test(p.tagName) || parseFloat(cs.borderLeftWidth) > 0 || parseFloat(cs.borderRightWidth) > 0 || (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent'); if (boxy && cs.display !== 'inline') { bx = p; break; } p = p.parentNode; }
+    if (!bx) return;
+    const b = bx.getBoundingClientRect();
+    if (r.right > b.right + 1 || r.left < b.left - 1) { const host = rb.closest('[id]'); out.push({ kind: '箱からはみ出し', d: Math.max(r.right - b.right, b.left - r.left).toFixed(0) + 'px 外', a: 'RUBY:' + rb.textContent.trim().slice(0, 14), b: '（' + name(bx) + (host ? ' in #' + host.id : '') + '）', key: 'rubybox|' + rb.textContent.trim().slice(0, 4) + '|' + name(bx).replace(/[0-9]+/g, 'N') + '|' + (host ? host.id.replace(/[0-9]+/g, 'N') : ''), box: { x: Math.min(r.left, b.left) + scrollX, y: Math.min(r.top, b.top) + scrollY, w: Math.max(r.right, b.right) - Math.min(r.left, b.left), h: Math.max(r.bottom, b.bottom) - Math.min(r.top, b.top) } }); }
   });
   return out;
 };
 
 const NAMES = [['山田 太郎', 'やまだ たろう', 'A'], ['鈴木 一郎', 'すずき いちろう', 'A'], ['佐藤 花子', 'さとう はなこ', 'A'], ['勅使河原 龍之介', 'てしがわら りゅうのすけ', 'A'], ['高橋 三郎', 'たかはし さぶろう', 'B'], ['伊藤 さくら', 'いとう さくら', 'B'], ['小比類巻 かほる', 'こひるいまき かほる', 'B'], ['長谷川 勇気', 'はせがわ ゆうき', 'B'], ['小林 誠', 'こばやし まこと', 'B']];
 
+// とても長い氏名（14 文字）を 1 人入れた組。ふつうの長さの氏名だけでは出ない「箱からのはみ出し」を見る（Codex 指摘 2026-12-16:
+//   長い氏名を入れていなかったので、対局カードの氏名ボタンからのはみ出しを見落とした）。
+const LONG_NAMES = NAMES.map((n) => (n[0] === '佐藤 花子' ? ['アレクサンダー クリストファー', 'あれくさんだー くりすとふぁー', 'A'] : n));
+// とても長い氏名のときだけ出る、いまは直していないもの（この PR の前＝本番 v163 から同じ。作者に報告済み 2026-12-16）。
+//   ここに無いものが 1 件でも出たら失敗。ここにあるのに出なくなったものがあっても失敗（直ったら、この表から消す）。
+const KNOWN_LONG = [
+  { kind: 'ふりがな', a: /^RUBY:アレクサンダー/, b: /#wb_/, why: '対局カードの氏名ボタン: 幅に上限があるので 2 行に折る（折らないとボタンからはみ出す）' },
+  { kind: 'はみ出し', a: /^RUBY:アレクサンダー/, b: /#[ab]-list/, why: '受付の一覧（スマホ幅）: 長い氏名は「…」で省略する作り' },
+  { kind: '箱からはみ出し', a: /^RUBY:アレクサンダー/, b: /sb-col-name/, why: 'スマホ星取表（スマホ幅）: 氏名の列の幅が決まっていて、長い氏名が隣の列に重なる' },
+  { kind: 'はみ出し', a: /^RUBY:/, b: /^（）$/, where: /印刷: 対戦成績/, why: '印刷の対戦成績: とても長い氏名が 1 人いると、表が紙の幅より広くなる' },
+];
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined, args: ['--lang=ja-JP'] });
-  const found = {}, visited = [];
+  const visited = [], sets = [];
   let shotNo = 0;
   if (SAVE) fs.mkdirSync(SAVE, { recursive: true });
   const fileOnly = (pg) => pg.route('**/*', (r) => (r.request().url().startsWith('file:') ? r.continue() : r.abort()));
+  for (const SET of [{ tag: '', names: NAMES, allow: ALLOW }, { tag: '長い氏名: ', names: LONG_NAMES, allow: KNOWN_LONG }]) {
+  const found = {}; sets.push({ SET, found });
   for (const W of [1000, 375]) {
     const see = async (pg, label) => {
-      visited.push(W + ' ' + label);
+      label = SET.tag + label; visited.push(W + ' ' + label);
+      if (await pg.evaluate(ONE_FONT)) await pg.waitForTimeout(120);
       const r = await pg.evaluate(SCAN);
       for (const x of r) {
         const k = x.kind + '|' + x.key;
         if (found[k]) continue;
-        const allow = ALLOW.filter((al) => al.a.test(x.a) && al.b.test(x.b))[0];
+        const allow = SET.allow.filter((al) => (!al.kind || al.kind === x.kind) && al.a.test(x.a) && al.b.test(x.b) && (!al.where || al.where.test(label)))[0];
+        if (allow) allow.hit = true;
         found[k] = { where: W + ' ' + label, x, allow: allow ? allow.why : '' };
         if (SAVE && !allow) { const b = x.box, pad = 40; const full = await pg.evaluate(() => ({ w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight })); try { await pg.screenshot({ path: path.join(SAVE, String(++shotNo).padStart(2, '0') + '.png'), fullPage: true, clip: { x: Math.max(0, b.x - pad), y: Math.max(0, b.y - pad), width: Math.min(full.w - Math.max(0, b.x - pad), b.w + 2 * pad), height: Math.min(full.h - Math.max(0, b.y - pad), b.h + 2 * pad) } }); found[k].shot = shotNo; } catch (e) { found[k].shot = 'x'; } }
       }
@@ -120,7 +168,7 @@ const NAMES = [['山田 太郎', 'やまだ たろう', 'A'], ['鈴木 一郎', 
     };
     await see(pg, '受付（開いた直後）');
     await openAll(); await see(pg, '受付（折りたたみを全部開く）');
-    for (const n of NAMES) { await pg.fill('#inp-name', n[0]); await pg.fill('#inp-yomi', n[1]); await pg.selectOption('#inp-class', n[2]); await pg.click('#addBtn'); await sl(40); }
+    for (const n of SET.names) { await pg.fill('#inp-name', n[0]); await pg.fill('#inp-yomi', n[1]); await pg.selectOption('#inp-class', n[2]); await pg.click('#addBtn'); await sl(40); }
     await see(pg, '受付（9 名）');
     await (await must(pg.locator('#reg-class-grid button', { hasText: '⋯ 編集' }), '行の編集メニュー')).click(); await sl(250);
     await must('#pes-name', '編集メニュー'); await see(pg, '編集メニュー');
@@ -169,6 +217,7 @@ const NAMES = [['山田 太郎', 'やまだ たろう', 'A'], ['鈴木 一郎', 
     await see(p2, 'スマホ星取表（自分の表示）'); await p2.close();
     await ctx.close();
 
+    if (SET.tag) continue;   // ここから下の画面には参加者の氏名が出ない＝長い氏名の組では見ない
     // クラウド管理（偽クラウド・管理者）
     { const o = await stub.open(browser, stub.seedDb(6), stub.ADMIN, null, { width: W, height: 900 });
       await see(o.pg, 'クラウド管理（最初）');
@@ -184,13 +233,15 @@ const NAMES = [['山田 太郎', 'やまだ たろう', 'A'], ['鈴木 一郎', 
       await see(p3, f); await c2.close();
     }
   }
+  }
   await browser.close();
-  const all = Object.keys(found).map((k) => found[k]), real = all.filter((f) => !f.allow), allowed = all.filter((f) => f.allow);
+  const all = [].concat.apply([], sets.map((st) => Object.keys(st.found).map((k) => st.found[k]))), real = all.filter((f) => !f.allow), allowed = all.filter((f) => f.allow);
   console.log('  通った画面 ' + visited.length + ' 個: ' + visited.filter((v) => v.indexOf('1000 ') === 0).map((v) => v.slice(5)).join(' / '));
   real.forEach((f) => console.log('  ✗ ' + (f.shot ? '[' + f.shot + '] ' : '') + f.where + ' | ' + f.x.kind + ' ' + f.x.d + ' | ' + f.x.a + ' | ' + f.x.b));
   allowed.forEach((f) => console.log('  （対象外）' + f.where + ' | ' + f.x.a + ' | ' + f.x.b + ' — ' + f.allow));
   let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL: ' + m); } };
-  ok(visited.length >= 2 * 57 + 3 && visited.filter((v) => v.indexOf('1000 ') === 0).length === visited.filter((v) => v.indexOf('375 ') === 0).length + 3, 'A1 画面を黙って飛ばしていない（' + visited.length + ' 個・幅 2 通り）');
+  ok(visited.length >= 204 && visited.filter((v) => v.indexOf('1000 ') === 0).length === visited.filter((v) => v.indexOf('375 ') === 0).length + 6, 'A1 画面を黙って飛ばしていない（' + visited.length + ' 個・幅 2 通り）');
+  ok(KNOWN_LONG.filter((k) => !k.hit).length === 0, 'A3 「長い氏名で直していないもの」の表に、もう出なくなったものが無い（残り: ' + KNOWN_LONG.filter((k) => !k.hit).map((k) => k.why.slice(0, 12)).join(' / ') + '）');
   ok(real.length === 0, 'A2 同じ行の文字・操作部品の高さのずれ、ふりがなの折れ 0 件（実際 ' + real.length + ' 件）');
   console.log('  TEXT-ROW-ALIGN-001 e2e: ' + pass + ' PASS / ' + fail + ' FAIL');
   process.exit(fail ? 1 : 0);

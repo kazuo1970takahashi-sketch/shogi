@@ -216,6 +216,9 @@ body.sb-active #app-footer,body.sb-active #release-notice{display:none!important
    ふりがなは空白を除いて保存しているので、氏名が 2 行に折れると、ふりがなが文字数の割合で分かれて漢字と合わなくなる。
    幅が足りない場所では <ruby> を使わない出し方にする（例: 最終結果の対戦相手のマス＝buildResultsOppNameMobileHtml）。 */
 ruby{white-space:nowrap}
+/* 例外: 対局カードの氏名ボタン（.winner-btn）は幅に上限（max-width:13em）がある。とても長い氏名（14 文字ほど）を
+   折り返さないと、ボタンの外へはみ出す（Codex 指摘 2026-12-16）。ここだけは従来どおり折り返す。 */
+.winner-btn ruby{white-space:normal}
 .sb-table rt,#pane-result rt{font-size:10px;font-weight:400;color:#777;line-height:1}
 /* FONT-FLOOR-001: ふりがな rt は 10px へ引き上げるが、星取表(#scoreboard-view)だけは実寸据え置き。
    星取表は横に列が多く、床を上げると右の列がさらに画面外へ押し出されるため、列の見せ方を決める
