@@ -26,6 +26,9 @@ var A = global.ShogiAuth;
 var ORDER = ['clubs'].concat(A.CLOUD_EXPORT_TABLES.map(function (t) { return t.name; }));
 var CONFLICT = { clubs: '(id)', organizers: '(id)', members: '(club_id, member_id)', players: '(id)', tournaments: '(id)', entries: '(id)', tournament_snapshots: '(tournament_id)' };
 var IDENT = /^[a-z_][a-z0-9_]*$/;
+var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// 1 行に収める: 制御文字と、行の区切りとして扱われうる文字（U+0085・U+2028・U+2029）を空白にする。
+function oneLine(v) { return String(v === null || v === undefined ? '' : v).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]/g, ' '); }
 
 function lit(v) {
   if (v === null || v === undefined) return 'null';
@@ -40,11 +43,14 @@ function lit(v) {
 function toSql(obj) {
   var bad = A.verifyCloudExportObject(obj);
   if (bad.length) throw new Error('控えの中身に問題があります: ' + bad.join(' / '));
+  // SQL のコメントに出す値は、控えの中身（＝外から来た文字列）なので、行を分けられる文字をすべて落とす。
+  //   コメントは begin; より前にあるので、ここで改行が通ると、別の SQL 文として実行されてしまう。
+  if (!UUID.test(String(obj.club_id))) throw new Error('控えのクラブ ID の形が正しくありません');
   var out = [];
   out.push('-- SHOGI-TOUR クラウドの控えから戻す SQL');
-  out.push('--   クラブ: ' + String(obj.club_name).replace(/[\r\n]/g, ' ') + '（' + obj.club_id + '）');
-  out.push('--   書き出した日時: ' + String(obj.exported_at).replace(/[\r\n]/g, ' '));
-  out.push('--   件数: ' + ORDER.map(function (n) { return n + '=' + obj.counts[n]; }).join(' '));
+  out.push('--   クラブ: ' + oneLine(obj.club_name) + '（' + oneLine(obj.club_id) + '）');
+  out.push('--   書き出した日時: ' + oneLine(obj.exported_at));
+  out.push('--   件数: ' + ORDER.map(function (n) { return n + '=' + Number(obj.counts[n]); }).join(' '));
   out.push('set standard_conforming_strings = on;');
   out.push('begin;');
   ORDER.forEach(function (name) {
@@ -71,4 +77,4 @@ if (require.main === module) {
   try { obj = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { console.error('控えを読めません: ' + e.message); process.exit(1); }
   try { process.stdout.write(toSql(obj)); } catch (e2) { console.error(e2.message); process.exit(1); }
 }
-module.exports = { toSql: toSql, lit: lit };
+module.exports = { toSql: toSql, lit: lit, oneLine: oneLine };

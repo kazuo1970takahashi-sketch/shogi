@@ -4,7 +4,8 @@
 //   確かめること:
 //     ・管理者: ボタンを押すとファイルが 1 つ保存され、中身がクラウドの表と一致する（1000 行を超える表も全部）
 //     ・クラウドへは 1 回も書かない
-//     ・読めなかったとき・つながりが食い違ったときは、保存せず赤で理由を出す
+//     ・読み込み →「ファイルを保存する」の 2 段（共有シートは押した直後でないと開けないため）
+//     ・読めなかったとき・読んでいる途中でデータが変わったとき・つながりが食い違ったときは、保存せず赤で理由を出す
 //     ・幹事（管理者でない）には出ない／スマホ幅ではみ出さない・ボタンが押せる大きさ
 // 使い方: node test/e2e/cloud_export_001.e2e.js   終了コード 0=全PASS / 1=失敗。
 const path = require('path');
@@ -32,22 +33,26 @@ function stubSupabase(db, me, opt) {
   return `
   (function(){
     var DB = ${JSON.stringify(db)}, ME = ${JSON.stringify(me)}, OPT = ${JSON.stringify(opt || {})};
-    window.__writes = []; window.__reads = [];
+    window.__writes = []; window.__reads = []; window.__pass = {};
     function res(data, error){ return Promise.resolve({ data: (data===undefined?null:data), error: error||null }); }
     function builder(table){
-      var st = { op:'select', eq:{}, order:null, range:null };
+      var st = { op:'select', eq:{}, gt:null, order:null, limit:null };
       var b = new Proxy(function(){}, { get: function(_t, prop){
         if (prop === 'then') return function(onOk, onNg){
           var out;
           if (st.op !== 'select') { window.__writes.push({ table: table, op: st.op }); out = res([]); }
           else {
-            window.__reads.push({ table: table, range: st.range });
-            if (OPT.failTable === table && st.range) out = res(null, { message: 'stub-fail' });
+            window.__reads.push({ table: table, gt: st.gt });
+            var paged = st.limit != null;
+            if (paged && st.gt === null) { window.__pass[table] = (window.__pass[table] || 0) + 1; }
+            if (OPT.changeOnPass2 === table && paged && st.gt === null && window.__pass[table] === 2) { DB[table][0] = Object.assign({}, DB[table][0], { name: '途中で書き換えた名前' }); }
+            if (OPT.failTable === table && paged) out = res(null, { message: 'stub-fail' });
             else {
               var rows = (DB[table] || []).filter(function(r){ for (var k in st.eq) { if (r[k] !== st.eq[k]) return false; } return true; });
+              if (st.gt) rows = rows.filter(function(r){ return String(r[st.gt[0]]) > String(st.gt[1]); });
               if (st.order) rows = rows.slice().sort(function(x,y){ return String(x[st.order]) < String(y[st.order]) ? -1 : 1; });
-              if (st.range) rows = rows.slice(st.range[0], st.range[1] + 1);
-              if (OPT.dropLastPlayer && table === 'players' && st.range && rows.length) rows = rows.slice(0, rows.length - 1);
+              if (paged) rows = rows.slice(0, st.limit);
+              if (OPT.dropLastPlayer && table === 'players' && paged && rows.length && rows.length < st.limit) rows = rows.slice(0, rows.length - 1);
               out = res(JSON.parse(JSON.stringify(rows)));
             }
           }
@@ -57,7 +62,8 @@ function stubSupabase(db, me, opt) {
           if (prop === 'update' || prop === 'insert' || prop === 'delete' || prop === 'upsert') st.op = prop;
           else if (prop === 'eq') st.eq[a[0]] = a[1];
           else if (prop === 'order') st.order = a[0];
-          else if (prop === 'range') st.range = [a[0], a[1]];
+          else if (prop === 'gt') st.gt = [a[0], a[1]];
+          else if (prop === 'limit') st.limit = a[0];
           return b; };
       } });
       return b;
@@ -101,8 +107,18 @@ const status = (pg) => pg.evaluate(() => { var m = document.getElementById('expo
     await pg.waitForSelector('#exportRunBtn');
     ok((await pg.textContent('#exportLast')) === 'この端末では、まだ書き出していません。', 'A1 はじめは「まだ書き出していません」');
     const writesBefore = await pg.evaluate(() => window.__writes.filter((w) => !w.rpc).length);
-    const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('#exportRunBtn')]);
+    ok((await pg.evaluate(() => getComputedStyle(document.getElementById('exportSaveBtn')).display)) === 'none', 'A1b はじめは「ファイルを保存する」は出ていない');
+    let early = false; const onEarly = () => { early = true; }; pg.on('download', onEarly);
+    await pg.click('#exportRunBtn');
+    await pg.waitForFunction(() => document.getElementById('exportStatus').textContent.indexOf('準備ができました') >= 0);
+    const prep = await pg.evaluate(() => { var b = document.getElementById('exportSaveBtn'); return { shown: getComputedStyle(b).display !== 'none', h: b.getBoundingClientRect().height, text: document.getElementById('exportStatus').textContent, focused: document.activeElement === b, last: document.getElementById('exportLast').textContent }; });
+    ok(prep.shown && prep.h >= 44 && prep.focused && !early, 'A1c 読み込みが済むと「ファイルを保存する」が出る（高さ ' + prep.h + 'px・フォーカスが移る）。この時点ではまだ保存しない');
+    ok(prep.text === '準備ができました（会員 1203 名・大会 1 件・成績 1203 件・星取表 1 件・幹事 2 名）。「ファイルを保存する」を押してください。' && prep.last === 'この端末では、まだ書き出していません。', 'A1d 件数と次にすることが出る。「前回の書き出し」はまだ変わらない');
+    pg.off('download', onEarly);
+    const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('#exportSaveBtn')]);
     await pg.waitForFunction(() => document.getElementById('exportStatus').textContent.indexOf('書き出しました') >= 0);
+    ok((await pg.evaluate(() => getComputedStyle(document.getElementById('exportSaveBtn')).display)) === 'none', 'A1e 保存が済むと「ファイルを保存する」は消える');
+    ok((await pg.evaluate(() => window.__pass.members)) === 2, 'A1f 全部を 2 回読んで、同じであることを確かめている');
     ok(/^shogi-cloud-backup_\d{8}\.json$/.test(dl.suggestedFilename()), 'A2 ファイルが 1 つ保存される（' + dl.suggestedFilename() + '）');
     const obj = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
     ok(obj.format === 'shogi-tour-cloud-export' && obj.schema_version === 1 && obj.club_id === 'c-1' && obj.club_name === '架空支部' && /^\d{4}-\d\d-\d\dT/.test(obj.exported_at), 'A3 形式・クラブ・日時が入っている');
@@ -141,6 +157,68 @@ const status = (pg) => pg.evaluate(() => { var m = document.getElementById('expo
     await pg.waitForFunction(() => document.getElementById('exportStatus').className.indexOf('msg-err') >= 0);
     st = await status(pg);
     ok(/途中でデータが変わった可能性/.test(st.text) && !got, 'B3 表どうしのつながりが食い違ったら、保存せずやり直しを促す（' + st.text + '）');
+    ok((await pg.evaluate(() => getComputedStyle(document.getElementById('exportSaveBtn')).display)) === 'none', 'B3b 食い違ったときは「ファイルを保存する」を出さない');
+    await ctx.close();
+  }
+
+  console.log('【B2. 読んでいる途中でクラウドのデータが変わったとき】');
+  {
+    const { ctx, pg } = await open(browser, seedDb(5), ADMIN, { changeOnPass2: 'members' });
+    await pg.click('.nav-pill[data-nav="sec-admin"]'); await pg.waitForSelector('#exportRunBtn');
+    await pg.click('#exportRunBtn');
+    await pg.waitForFunction(() => document.getElementById('exportStatus').className.indexOf('msg-err') >= 0);
+    const st = await status(pg);
+    ok(st.text === '読んでいる途中でクラウドのデータが変わりました。少し待ってから、もう一度押してください。', 'B4 1 回目と 2 回目の読み出しが違えば、赤で知らせる（' + st.text + '）');
+    ok((await pg.evaluate(() => getComputedStyle(document.getElementById('exportSaveBtn')).display)) === 'none', 'B5 「ファイルを保存する」は出さない（食い違った控えを保存させない）');
+    await pg.click('#exportRunBtn');
+    await pg.waitForFunction(() => document.getElementById('exportStatus').textContent.indexOf('準備ができました') >= 0);
+    ok(true, 'B6 もう一度押せば（途中で変わらなければ）準備できる');
+    await ctx.close();
+  }
+
+  console.log('【B3. ホーム画面から開いたアプリ（共有シート）】');
+  {
+    // Codex 指摘 (r4940821500): 共有シートは「押した直後」でないと開けない。読み込みの後に自動で呼ぶと失敗する。
+    const mk = async (mode) => {
+      const o = await open(browser, seedDb(5), ADMIN);
+      await o.pg.evaluate((mode) => {
+        window.__share = [];
+        Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+        navigator.canShare = function (d) { return !!(d && d.files && d.files.length === 1); };
+        navigator.share = function (d) {
+          var active = !!(navigator.userActivation && navigator.userActivation.isActive);
+          window.__share.push({ active: active, name: d.files[0].name, size: d.files[0].size, type: d.files[0].type });
+          if (mode === 'abort') { var e = new Error('x'); e.name = 'AbortError'; return Promise.reject(e); }
+          if (mode === 'deny') { var e2 = new Error('x'); e2.name = 'NotAllowedError'; return Promise.reject(e2); }
+          return Promise.resolve();
+        };
+      }, mode);
+      await o.pg.click('.nav-pill[data-nav="sec-admin"]'); await o.pg.waitForSelector('#exportRunBtn');
+      await o.pg.click('#exportRunBtn');
+      await o.pg.waitForFunction(() => document.getElementById('exportStatus').textContent.indexOf('準備ができました') >= 0);
+      return o;
+    };
+    let { ctx, pg } = await mk('ok');
+    ok((await pg.evaluate(() => window.__share.length)) === 0, 'H1 読み込みが済んだだけでは共有シートを開かない');
+    await pg.click('#exportSaveBtn');
+    await pg.waitForFunction(() => document.getElementById('exportStatus').textContent.indexOf('書き出しました') >= 0);
+    let sh = await pg.evaluate(() => window.__share);
+    ok(sh.length === 1 && sh[0].active === true && /^shogi-cloud-backup_\d{8}\.json$/.test(sh[0].name) && sh[0].size > 100 && sh[0].type === 'application/json', 'H2 「ファイルを保存する」を押した直後（操作が有効なあいだ）に共有シートを開く（' + JSON.stringify(sh[0]) + '）');
+    ok(/（今日）$/.test(await pg.textContent('#exportLast')), 'H3 共有が済んだら「前回の書き出し」が今日になる');
+    await ctx.close();
+    ({ ctx, pg } = await mk('abort'));
+    await pg.click('#exportSaveBtn');
+    await pg.waitForFunction(() => document.getElementById('exportStatus').textContent.indexOf('保存をやめました') >= 0);
+    const ab = await pg.evaluate(() => ({ shown: getComputedStyle(document.getElementById('exportSaveBtn')).display !== 'none', last: document.getElementById('exportLast').textContent }));
+    ok(ab.shown && ab.last === 'この端末では、まだ書き出していません。', 'H4 共有をやめたら、記録せず、「ファイルを保存する」は残る（読み直さずにもう一度押せる）');
+    await pg.click('#exportSaveBtn');
+    await pg.waitForFunction(() => window.__share.length === 2);
+    ok((await pg.evaluate(() => Object.keys(window.__pass).length ? window.__pass.members : 0)) === 2, 'H5 もう一度押しても、クラウドを読み直さない');
+    await ctx.close();
+    ({ ctx, pg } = await mk('deny'));
+    const [dl2] = await Promise.all([pg.waitForEvent('download'), pg.click('#exportSaveBtn')]);
+    await pg.waitForFunction(() => document.getElementById('exportStatus').textContent.indexOf('書き出しました') >= 0);
+    ok(/^shogi-cloud-backup_\d{8}\.json$/.test(dl2.suggestedFilename()), 'H6 共有が（やめた以外の理由で）失敗したら、ダウンロードに切り替えて保存する');
     await ctx.close();
   }
 
@@ -151,6 +229,10 @@ const status = (pg) => pg.evaluate(() => { var m = document.getElementById('expo
     await ctx.close();
     ({ ctx, pg } = await open(browser, seedDb(3), ADMIN, null, { width: 375, height: 800 }));
     await pg.click('.nav-pill[data-nav="sec-admin"]'); await pg.waitForSelector('#exportRunBtn');
+    await pg.click('#exportRunBtn');
+    await pg.waitForFunction(() => document.getElementById('exportStatus').textContent.indexOf('準備ができました') >= 0);
+    const sb = await pg.evaluate(() => { var r = document.getElementById('exportSaveBtn').getBoundingClientRect(); return { h: r.height, right: r.right, top: r.top, bottom: r.bottom, vh: window.innerHeight }; });
+    ok(sb.h >= 44 && sb.right <= 375 && sb.top >= 0 && sb.bottom <= sb.vh, 'C1b 「ファイルを保存する」も押せる大きさで、押した場所から見える位置に出る（スクロール不要）');
     const m = await pg.evaluate(() => { var b = document.getElementById('exportRunBtn').getBoundingClientRect(), p = document.getElementById('exportPanel');
       var fs = Array.prototype.map.call(p.querySelectorAll('h2,p,button'), function (e) { return parseFloat(getComputedStyle(e).fontSize); });
       return { h: b.height, right: b.right, over: document.documentElement.scrollWidth - document.documentElement.clientWidth, minFont: Math.min.apply(null, fs), inline: p.querySelectorAll('[style]').length }; });

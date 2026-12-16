@@ -9,19 +9,22 @@ const A=global.ShogiAuth;
 const SQL=require(path.resolve(__dirname,'..','scripts','cloud_export_to_sql.js'));
 let pass=0,fail=0; function ok(c,m){if(c)pass++;else{fail++;console.log('  FAIL: '+m);}}
 const J=(v)=>JSON.parse(JSON.stringify(v));
-const CLUB='c-1';
+const CLUB='aaaaaaaa-0000-0000-0000-000000000001';
 
-// 偽のクラウド: from(t).select('*').eq(col,v).order(col).range(a,b) に、表の中身をページで返す。呼ばれ方を記録する。
+// 偽のクラウド: from(t).select('*').eq(col,v).gt(col,v).order(col).limit(n) に、表の中身をページで返す。呼ばれ方を記録する。
+//   opt.onCall(st, db, n) は、n 回目の読み出しの直前に呼ばれる（読んでいる途中の書き込みを再現するため）。
 function fake(db,opt){
   opt=opt||{}; const calls=[];
-  return { calls, from(t){ const st={t,eq:{},order:null,range:null};
-    const b={ select(c){st.sel=c;return b;}, eq(c,v){st.eq[c]=v;return b;}, order(c){st.order=c;return b;}, range(x,y){st.range=[x,y];return b;},
-      then(res,rej){ calls.push(J(st));
+  return { calls, from(t){ const st={t,eq:{},gt:null,order:null,limit:null,range:null};
+    const b={ select(c){st.sel=c;return b;}, eq(c,v){st.eq[c]=v;return b;}, gt(c,v){st.gt=[c,v];return b;}, order(c){st.order=c;return b;}, limit(n){st.limit=n;return b;}, range(x,y){st.range=[x,y];return b;},
+      then(res,rej){ if(opt.onCall)opt.onCall(st,db,calls.length); calls.push(J(st));
         if(opt.fail===t)return Promise.resolve({data:null,error:{message:'boom-'+t}}).then(res,rej);
         if(opt.throwOn===t)return Promise.reject(new Error('net')).then(res,rej);
         let rows=(db[t]||[]).filter((r)=>Object.keys(st.eq).every((k)=>r[k]===st.eq[k]));
+        if(st.gt)rows=rows.filter((r)=>String(r[st.gt[0]])>String(st.gt[1]));
         if(st.order)rows=rows.slice().sort((x,y)=>String(x[st.order])<String(y[st.order])?-1:1);
-        if(opt.ignoreRange!==true&&st.range)rows=rows.slice(st.range[0],st.range[1]+1);
+        if(st.range)rows=rows.slice(st.range[0],st.range[1]+1);
+        if(st.limit!=null)rows=rows.slice(0,st.limit);
         return Promise.resolve({data:J(rows),error:null}).then(res,rej); } };
     return b; } };
 }
@@ -45,7 +48,7 @@ function mkDb(nMembers){
   ok(r.tables.members.length===7&&r.tables.players.length===7&&r.tables.entries.length===21&&r.tables.tournaments.length===3&&r.tables.tournament_snapshots.length===3&&r.tables.organizers.length===1&&r.tables.clubs.length===1,'F2 ページの上限（3 行）を超える表も全部読む（会員 7・成績 21）');
   ok(r.tables.members.every((m)=>m.club_id===CLUB)&&r.tables.entries.every((e)=>e.club_id===CLUB)&&r.tables.clubs[0].id===CLUB,'F3 自分のクラブの行だけ');
   const ent=cl.calls.filter((c)=>c.t==='entries');
-  ok(ent.length===8&&ent.map((c)=>c.range.join('-')).join(',')==='0-2,3-5,6-8,9-11,12-14,15-17,18-20,21-23','F4 ページは重ならず・抜けず、端数の 0 行ページで止まる ('+ent.map((c)=>c.range.join('-')).join(',')+')');
+  ok(ent.length===8&&ent[0].gt===null&&ent.slice(1).every((c)=>c.gt&&c.gt[0]==='id')&&ent.every((c)=>c.limit===3&&c.range===null)&&ent[1].gt[1]==='e-0-0002'&&ent[7].gt[1]==='e-2-0006','F4 次のページは「前のページの最後の行より後ろ」で読む（行番号では分けない）・0 行のページで止まる');
   ok(cl.calls.filter((c)=>c.t!=='clubs').every((c)=>c.eq.club_id===CLUB&&!!c.order&&c.sel==='*'),'F5 どの表もクラブで絞り、並び順を指定して読む');
   ok(A.CLOUD_EXPORT_TABLES.map((t)=>t.name+':'+t.order).join(',')==='organizers:id,members:member_id,players:id,tournaments:id,entries:id,tournament_snapshots:tournament_id','F6 並び順は、クラブの中で行が一意に決まる列');
   ok(new Set(r.tables.entries.map((e)=>e.id)).size===21,'F7 同じ行を 2 回読んでいない');
@@ -54,7 +57,7 @@ function mkDb(nMembers){
   ok(r.ok&&r.tables.members.length===6&&cl.calls.filter((c)=>c.t==='members').length===3,'F8 行数がページのちょうど倍数でも、全部読んで止まる');
   // 既定のページは 1000
   cl=fake(mkDb(2)); r=await A.fetchCloudExport(cl,CLUB);
-  ok(r.ok&&cl.calls.filter((c)=>c.t==='members')[0].range.join('-')==='0-999','F9 既定のページは 1000 行');
+  ok(r.ok&&cl.calls.filter((c)=>c.t==='members')[0].limit===1000,'F9 既定のページは 1000 行');
   // 失敗
   r=await A.fetchCloudExport(fake(mkDb(2),{fail:'players'}),CLUB);
   ok(r.ok===false&&r.step==='players'&&/boom-players/.test(r.message),'F10 途中の表で失敗したら、どの表かを返す');
@@ -62,6 +65,32 @@ function mkDb(nMembers){
   r=await A.fetchCloudExport(fake(mkDb(2),{throwOn:'entries'}),CLUB); ok(r.ok===false&&r.step==='network','F12 通信の例外も失敗として返す（投げっぱなしにしない）');
   r=await A.fetchCloudExport(fake(mkDb(2)),''); ok(r.ok===false,'F13 クラブが分からなければ読まない');
   r=await A.fetchCloudExport(fake({clubs:[]}),CLUB); ok(r.ok===false&&r.step==='clubs','F14 クラブの行が無ければ失敗');
+
+  // ---- P. 読んでいる途中の書き込み ----
+  //   Codex 指摘 (r4940821486): 1 ページ目を読んだあとに、読み終えた範囲の行が消えると、行番号で分ける読み方は次のページで 1 行飛ばす。
+  { const d=mkDb(7); let done=false;
+    const c=fake(d,{onCall:(st)=>{ if(st.t==='entries'&&st.gt&&!done){ done=true; d.entries=d.entries.filter((e)=>e.id!=='e-0-0000'); } }});
+    const rr=await A.fetchCloudExport(c,CLUB,{pageSize:3});
+    const ids=rr.tables.entries.map((e)=>e.id), now=d.entries.filter((e)=>e.club_id===CLUB).map((e)=>e.id);
+    ok(rr.ok&&now.every((id)=>ids.indexOf(id)>=0)&&new Set(ids).size===ids.length,'P1 読んでいる途中に読み終えた行が消えても、残っている行は 1 行も飛ばさない（'+ids.length+' 行）'); }
+  { const d=mkDb(7); let n=0;
+    const c=fake(d,{onCall:(st)=>{ if(st.t==='entries'&&st.gt===null){ n++; if(n===2)d.entries=d.entries.filter((e)=>e.id!=='e-1-0003'); } }});
+    const rr=await A.fetchCloudExportStable(c,CLUB,{pageSize:3});
+    ok(rr.ok===false&&rr.changed===true&&rr.step==='entries','P2 1 回目と 2 回目の読み出しのあいだに行が消えたら、失敗にする（どの表かも返す）'); }
+  { const d=mkDb(4); let n=0;
+    const c=fake(d,{onCall:(st)=>{ if(st.t==='members'&&st.gt===null){ n++; if(n===2)d.members[0].name='書き換えた名前'; } }});
+    const rr=await A.fetchCloudExportStable(c,CLUB,{pageSize:3});
+    ok(rr.ok===false&&rr.changed===true&&rr.step==='members','P3 行数が同じでも、中身が 1 か所変わっていれば失敗にする'); }
+  { const d=mkDb(4); let n=0;
+    const c=fake(d,{onCall:(st)=>{ if(st.t==='tournament_snapshots'&&st.gt===null){ n++; if(n===2)d.tournament_snapshots.push({tournament_id:'t-9',club_id:CLUB,snapshot:{}}); } }});
+    const rr=await A.fetchCloudExportStable(c,CLUB);
+    ok(rr.ok===false&&rr.changed===true,'P4 行が増えた場合も失敗にする'); }
+  { const c=fake(mkDb(7)); const rr=await A.fetchCloudExportStable(c,CLUB,{pageSize:3});
+    ok(rr.ok===true&&rr.tables.entries.length===21&&c.calls.filter((x)=>x.t==='clubs').length===2,'P5 途中で変わらなければ成功（全部を 2 回読んでいる）'); }
+  { const rr=await A.fetchCloudExportStable(fake(mkDb(2),{fail:'players'}),CLUB); ok(rr.ok===false&&rr.step==='players'&&!rr.changed,'P6 読めなかった失敗は「変わった」とは別に返す'); }
+  ok(A.diffCloudExportTables({clubs:[1]},{clubs:[1]})===''&&A.diffCloudExportTables({clubs:[1]},{clubs:[2]})==='clubs'&&A.diffCloudExportTables({},{})==='','P7 2 回の結果の比べ方');
+  { const d=mkDb(3); d.members.forEach((m)=>{ if(m.club_id===CLUB)m.member_id='same'; });
+    const rr=await A.fetchCloudExport(fake(d),CLUB,{pageSize:3}); ok(rr.ok===false&&rr.step==='members','P8 並び順の列が同じ値ばかりで先へ進めないときは、止めて失敗にする（同じページを読み続けない）'); }
 
   // ---- B. ファイルの中身 ----
   r=await A.fetchCloudExport(fake(mkDb(4)),CLUB);
@@ -93,7 +122,7 @@ function mkDb(nMembers){
   ok(A.buildCloudExportLastText('2026-12-01T01:00:00Z','2026-12-16T09:00:00Z')==='この端末での前回の書き出し: 2026年12月1日（15 日前）','T5 15 日前');
   ok(A.buildCloudExportLastText('こわれた値','2026-12-16T09:00:00Z')==='この端末では、まだ書き出していません。','T6 壊れた値は「まだ」');
   const ph=A.buildExportPanelHtml();
-  ok(ph.indexOf('id="exportRunBtn"')>=0&&ph.indexOf('id="exportStatus"')>=0&&ph.indexOf('id="exportLast"')>=0&&/お名前などが入ります/.test(ph),'T7 パネルにボタン・結果・前回・取り扱いの注意がある');
+  ok(ph.indexOf('id="exportRunBtn"')>=0&&/id="exportSaveBtn"[^>]* hidden>/.test(ph)&&ph.indexOf('id="exportStatus"')>=0&&ph.indexOf('id="exportLast"')>=0&&/お名前などが入ります/.test(ph),'T7 パネルにボタン・結果・前回・取り扱いの注意がある');
   const admin=A.buildAppViewHtml({displayName:'架空',clubName:'架空支部',role:'admin',isAdmin:true},[]);
   const kanji=A.buildAppViewHtml({displayName:'架空',clubName:'架空支部',role:'organizer',isAdmin:false},[]);
   ok(admin.indexOf('id="exportPanel"')>=0&&kanji.indexOf('id="exportPanel"')<0&&kanji.indexOf('exportRunBtn')<0,'T8 オーナー/管理者の画面にだけ出る（幹事・閲覧には出ない）');
@@ -114,6 +143,16 @@ function mkDb(nMembers){
   threw=false; try{SQL.toSql(Object.assign(J(obj),{format:'x'}));}catch(e){threw=true;} ok(threw,'S11 形式の違うファイルは SQL にしない');
   threw=false; try{ const o=J(obj); o.tables.members[0]['name"; drop table x; --']='x'; SQL.toSql(o);}catch(e){threw=/使えない列名/.test(e.message);} ok(threw,'S12 列名に変な文字があれば止める');
   threw=false; try{ const o=J(obj); o.tables.players.pop(); o.counts.players--; SQL.toSql(o);}catch(e){threw=true;} ok(threw,'S13 つながりの壊れた控えは SQL にしない');
+
+  // Codex 指摘 (r4940821493): コメントへ出す値から SQL を割り込ませない。
+  { const evil=J(obj); evil.club_id='x\nselect pg_sleep(10);--'; evil.tables.clubs[0].id=evil.club_id; Object.keys(evil.tables).forEach((k)=>{ if(k!=='clubs')evil.tables[k]=[]; evil.counts[k]=evil.tables[k].length; });
+    ok(A.verifyCloudExportObject(evil).length===0,'S14pre 加工した控え（クラブ ID に改行）が、つながりの確認だけなら通ることを確かめる（この先の検査が本当に効いていることの前提）');
+    threw=false; try{SQL.toSql(evil);}catch(e){threw=/クラブ ID/.test(e.message);} ok(threw,'S14 クラブ ID が UUID の形でなければ SQL にしない'); }
+  { const o=J(obj); o.club_name='架空\n; drop table public.members; --'; o.exported_at='2026\r\ndrop table x; select 1;'; o.counts.members='4\nselect 1'; let out=''; try{ o.counts.members=4; out=SQL.toSql(o);}catch(e){}
+    const stmts=out.split('\n').filter((l)=>l&&!/^--/.test(l)&&!/^(set standard_conforming_strings = on;|begin;|commit;|insert into public\.)/.test(l));
+    ok(out.length>0&&stmts.length===0&&out.split('\n').filter((l)=>/drop table/.test(l)).every((l)=>/^--/.test(l)),'S15 クラブ名・日時に改行（CR・LF・U+2028）があっても、コメントの外に SQL が出ない'); }
+  ok(SQL.oneLine('a\nb\rc d e\u0085f\u0000g')==='a b c d e f g'&&SQL.oneLine(null)==='','S16 1 行に収める処理');
+  { const out=SQL.toSql(obj).split('\n'); ok(out.every((l)=>l===''||/^--/.test(l)||/^(set standard_conforming_strings = on;|begin;|commit;)$/.test(l)||/^insert into public\.[a-z_]+ \(/.test(l)),'S17 出力の全部の行が、コメント・決まった 3 文・insert のどれか'); }
 
   // ---- N. 送信が済んだあとの案内（shogi_v4.html）----
   const fs=require('fs'); const RAW=fs.readFileSync(process.argv[2]||path.resolve(__dirname,'..','shogi_v4.html'),'utf8');

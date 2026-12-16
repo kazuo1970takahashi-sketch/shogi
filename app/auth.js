@@ -1277,9 +1277,9 @@
   //   無料プランのクラウドには自動バックアップが無いので、オーナー/管理者が、クラブのデータ一式を
   //   1 つの JSON ファイルとして手元の端末に保存できるようにする。
   //   - 読むだけ（クラウドには何も書かない）。権限は RLS のまま＝ログインした人が読める範囲だけが入る。
-  //   - 1 回の読み出しは 1000 行が上限なので、表ごとに一意な並び順でページを分けて全部読む。
-  //   - 書き出す前に、表どうしのつながり（成績→大会・選手、選手→会員、星取表→大会）を確かめる。
-  //     読んでいる途中にだれかが書き込むと食い違うことがあるので、食い違ったら保存せず、やり直してもらう。
+  //   - 1 回の読み出しは 1000 行が上限なので、表ごとに一意な並び順で「前のページの最後の行より後ろ」を順に読む。
+  //   - 全部を 2 回読み、1 行でも違えば（＝読んでいる途中にだれかが書き込んだ）保存せず、やり直してもらう。
+  //   - さらに、表どうしのつながり（成績→大会・選手、選手→会員、星取表→大会）を確かめる。
   //   - 戻すときは scripts/cloud_export_to_sql.js でこのファイルを SQL に直して流す（手順はその中）。
   //   保証しないこと: ログイン情報（auth.users）とライブ配信の一時データは入らない。
   //     このファイルは名簿を含むので、保管と受け渡しは書き出した人が管理する（個人情報の取り扱い §3）。
@@ -1299,20 +1299,30 @@
   var CLOUD_EXPORT_LAST_KEY = 'shogi_cloud_export_last_v1';
 
   // 1 つの表を、ページを分けて全部読む。{ok, rows} / {ok:false, message}
+  //   「何行目から」ではなく「前のページの最後の行より後ろ」で次を読む。読んでいる途中にだれかが行を消しても、
+  //   残りの行の位置がずれて読み飛ばすことがない（行番号で分けると、消えた行のぶん次のページが 1 行飛ぶ）。
   function fetchAllRowsForExport(client, table, clubId, order, pageSize) {
     var size = pageSize || CLOUD_EXPORT_PAGE, rows = [], guard = 0;
-    function page(from) {
+    function page(after) {
       guard++;
       if (guard > 1000) return Promise.resolve({ ok: false, message: table + ' の行数が多すぎます' });
-      return client.from(table).select('*').eq('club_id', clubId).order(order, { ascending: true }).range(from, from + size - 1).then(function (res) {
+      var q = client.from(table).select('*').eq('club_id', clubId);
+      if (after !== null) q = q.gt(order, after);
+      return q.order(order, { ascending: true }).limit(size).then(function (res) {
         if (!res || res.error) return { ok: false, message: (res && res.error && res.error.message) || (table + ' を読めません') };
         var got = Array.isArray(res.data) ? res.data : [];
-        for (var i = 0; i < got.length; i++) rows.push(got[i]);
+        // 並び順の列は、クラブの中で 1 行ずつ違う値でなければならない（同じ値が並ぶと、ページの境目で行を落とす）。
+        var prev = after;
+        for (var i = 0; i < got.length; i++) {
+          var key = got[i] ? got[i][order] : null;
+          if (key === null || key === undefined || key === prev) return { ok: false, message: table + ' の並び順を決められません' };
+          prev = key; rows.push(got[i]);
+        }
         if (got.length < size) return { ok: true, rows: rows };
-        return page(from + size);
+        return page(prev);
       });
     }
-    return page(0);
+    return page(null);
   }
   // クラブのデータ一式を読む。{ok, tables:{clubs,organizers,members,players,tournaments,entries,tournament_snapshots}}
   function fetchCloudExport(client, clubId, opts) {
@@ -1335,6 +1345,29 @@
       }
       return next();
     }).then(null, function (e) { return { ok: false, step: 'network', message: (e && e.message) || '通信に失敗しました' }; });
+  }
+  // 純関数: 2 回読んだ結果が同じか。違っていた最初の表の名前（同じなら ''）。
+  function diffCloudExportTables(a, b) {
+    var names = ['clubs'].concat(CLOUD_EXPORT_TABLES.map(function (x) { return x.name; }));
+    for (var i = 0; i < names.length; i++) {
+      if (JSON.stringify((a || {})[names[i]] || null) !== JSON.stringify((b || {})[names[i]] || null)) return names[i];
+    }
+    return '';
+  }
+  // 全部を 2 回読み、1 行でも違えば「読んでいる途中にデータが変わった」として失敗にする。
+  //   データベースの「ある一瞬の写し」を 1 回の読み出しで取る手段がこの画面には無いので、
+  //   2 回の読み出しが完全に同じであることをもって、途中で書き込みが無かったことを確かめる。
+  //   保証しないこと: 2 回の読み出しのあいだに「変えて、元に戻した」場合は見分けられない（結果は同じ中身）。
+  function fetchCloudExportStable(client, clubId, opts) {
+    return fetchCloudExport(client, clubId, opts).then(function (r1) {
+      if (!r1.ok) return r1;
+      return fetchCloudExport(client, clubId, opts).then(function (r2) {
+        if (!r2.ok) return r2;
+        var d = diffCloudExportTables(r1.tables, r2.tables);
+        if (d) return { ok: false, step: d, changed: true, message: '読んでいる途中でデータが変わりました' };
+        return r2;
+      });
+    });
   }
   // 純関数: 書き出すファイルの中身を組み立てる。
   function buildCloudExportObject(tables, meta) {
@@ -1405,32 +1438,37 @@
       '<p class="muted">このファイルには会員のお名前などが入ります。保管と受け渡しに気をつけてください。</p>' +
       '<button type="button" id="exportRunBtn">クラウドのデータを書き出す</button>' +
       '<p id="exportStatus" class="msg" role="status" aria-live="polite"></p>' +
+      '<button type="button" id="exportSaveBtn" class="primary" hidden>ファイルを保存する</button>' +
       '<p id="exportLast" class="muted"></p>' +
       '</section>';
   }
   // ファイルを保存する。ホーム画面から開いたアプリ（standalone）で共有シートが使えるときは共有、ほかは通常のダウンロード。
-  //   {ok, route:'share'|'download', aborted}
+  //   共有シートは「押した直後」でないと開けないので、必ず利用者のクリックの中から呼ぶ（読み込みの後に自動では呼ばない）。
+  //   共有がやめた以外の理由で失敗したら、ダウンロードに切り替える。{ok, route:'share'|'download', aborted}
   function saveCloudExportFile(win, text, filename) {
     var doc2 = win && win.document, nav = win && win.navigator;
+    function download() {
+      try {
+        var blob = new win.Blob([text], { type: 'application/json' });
+        var url = win.URL.createObjectURL(blob);
+        var a = doc2.createElement('a');
+        a.href = url; a.download = filename; a.style.display = 'none';
+        doc2.body.appendChild(a); a.click();
+        win.setTimeout(function () { try { doc2.body.removeChild(a); win.URL.revokeObjectURL(url); } catch (e2) {} }, 1000);
+        return { ok: true, route: 'download', aborted: false };
+      } catch (e) { return { ok: false, route: 'download', aborted: false }; }
+    }
     try {
       var standalone = !!((win.matchMedia && win.matchMedia('(display-mode: standalone)').matches) || (nav && nav.standalone === true));
       if (standalone && nav && typeof nav.share === 'function' && typeof nav.canShare === 'function' && typeof win.File === 'function') {
         var file = new win.File([text], filename, { type: 'application/json' });
         if (nav.canShare({ files: [file] }) === true) {
           return nav.share({ files: [file], title: filename }).then(function () { return { ok: true, route: 'share', aborted: false }; },
-            function (e) { return { ok: false, route: 'share', aborted: !!(e && e.name === 'AbortError') }; });
+            function (e) { if (e && e.name === 'AbortError') return { ok: false, route: 'share', aborted: true }; return download(); });
         }
       }
-      var blob = new win.Blob([text], { type: 'application/json' });
-      var url = win.URL.createObjectURL(blob);
-      var a = doc2.createElement('a');
-      a.href = url; a.download = filename; a.style.display = 'none';
-      doc2.body.appendChild(a); a.click();
-      win.setTimeout(function () { try { doc2.body.removeChild(a); win.URL.revokeObjectURL(url); } catch (e2) {} }, 1000);
-      return Promise.resolve({ ok: true, route: 'download', aborted: false });
-    } catch (e) {
-      return Promise.resolve({ ok: false, route: 'download', aborted: false });
-    }
+    } catch (e0) {}
+    return Promise.resolve(download());
   }
 
   function buildImportPanelHtml() {
@@ -1977,25 +2015,40 @@
       el.textContent = buildCloudExportLastText(readExportLast(), new Date().toISOString());
     }
     function bindExport() {
-      var btn = byId('exportRunBtn');
+      var btn = byId('exportRunBtn'), saveBtn = byId('exportSaveBtn'), ready = null;
       renderExportLast();
-      if (!btn) return;
+      if (!btn || !saveBtn) return;
+      // 1) 読み込む（時間がかかる）→ 2) 「ファイルを保存する」を押して保存、の 2 段。
+      //    保存を 2 段目のクリックに置くのは、共有シートが「押した直後」でないと開けないため。
       btn.addEventListener('click', function () {
         if (!lastSummary || !lastSummary.clubId) { setMsg('exportStatus', 'クラブが分かりません。ログインし直してください。', 'err'); return; }
+        ready = null; saveBtn.hidden = true;
         btn.disabled = true; setMsg('exportStatus', '読み込み中…');
-        fetchCloudExport(client, lastSummary.clubId).then(function (r) {
-          if (!r.ok) { setMsg('exportStatus', '書き出せませんでした（' + (r.step || '') + '）：' + (r.message || ''), 'err'); btn.disabled = false; return; }
+        fetchCloudExportStable(client, lastSummary.clubId).then(function (r) {
+          btn.disabled = false;
+          if (!r.ok) {
+            if (r.changed) setMsg('exportStatus', '読んでいる途中でクラウドのデータが変わりました。少し待ってから、もう一度押してください。', 'err');
+            else setMsg('exportStatus', '書き出せませんでした（' + (r.step || '') + '）：' + (r.message || ''), 'err');
+            return;
+          }
           var now = new Date().toISOString();
           var obj = buildCloudExportObject(r.tables, { exportedAt: now, clubId: lastSummary.clubId, clubName: lastSummary.clubName || '' });
           var bad = verifyCloudExportObject(obj);
-          if (bad.length) { setMsg('exportStatus', '書き出しの途中でデータが変わった可能性があります。もう一度押してください。（' + bad[0] + '）', 'err'); btn.disabled = false; return; }
-          return saveCloudExportFile(global, JSON.stringify(obj), buildCloudExportFilename(now)).then(function (sv) {
-            btn.disabled = false;
-            if (sv.ok) { writeExportLast(now); renderExportLast(); setMsg('exportStatus', '書き出しました：' + buildCloudExportSummaryText(obj), 'ok'); }
-            else if (sv.aborted) setMsg('exportStatus', '保存をやめました。');
-            else setMsg('exportStatus', 'ファイルを保存できませんでした。もう一度押してください。', 'err');
-          });
+          if (bad.length) { setMsg('exportStatus', '書き出しの途中でデータが変わった可能性があります。もう一度押してください。（' + bad[0] + '）', 'err'); return; }
+          ready = { text: JSON.stringify(obj), filename: buildCloudExportFilename(now), at: now, summary: buildCloudExportSummaryText(obj) };
+          saveBtn.hidden = false;
+          setMsg('exportStatus', '準備ができました（' + ready.summary + '）。「ファイルを保存する」を押してください。');
+          try { saveBtn.focus(); } catch (eF) {}
         }).then(null, function () { btn.disabled = false; setMsg('exportStatus', '書き出せませんでした。もう一度押してください。', 'err'); });
+      });
+      saveBtn.addEventListener('click', function () {
+        if (!ready) return;
+        var cur = ready;
+        saveCloudExportFile(global, cur.text, cur.filename).then(function (sv) {
+          if (sv.ok) { writeExportLast(cur.at); renderExportLast(); ready = null; saveBtn.hidden = true; setMsg('exportStatus', '書き出しました：' + cur.summary, 'ok'); }
+          else if (sv.aborted) setMsg('exportStatus', '保存をやめました。もう一度「ファイルを保存する」を押すと保存できます。');
+          else setMsg('exportStatus', 'ファイルを保存できませんでした。もう一度「ファイルを保存する」を押してください。', 'err');
+        });
       });
     }
 
@@ -2283,6 +2336,8 @@
     // CLOUD-EXPORT-001
     fetchAllRowsForExport: fetchAllRowsForExport,
     fetchCloudExport: fetchCloudExport,
+    fetchCloudExportStable: fetchCloudExportStable,
+    diffCloudExportTables: diffCloudExportTables,
     buildCloudExportObject: buildCloudExportObject,
     verifyCloudExportObject: verifyCloudExportObject,
     buildCloudExportFilename: buildCloudExportFilename,
