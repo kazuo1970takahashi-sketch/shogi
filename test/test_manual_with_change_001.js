@@ -34,7 +34,7 @@ function checkFragment(name,text){   // 問題の一覧（空なら問題なし�
 }
 const frags=fs.readdirSync(dir).filter((f)=>/^\d{8}_.+\.md$/.test(f)&&f.slice(0,8)>='20261216');
 let bad=[]; frags.forEach((f)=>{ bad=bad.concat(checkFragment(f,fs.readFileSync(path.join(dir,f),'utf8'))); });
-ok(frags.length>=1,'W0 対象の断片がある（'+frags.length+' 本）');
+ok(fs.existsSync(path.join(root,'docs','changelog.d','README.md')),'W0 断片の置き場を読めた（対象 '+frags.length+' 本。変更履歴をまとめた直後は 0 本でよい）');
 ok(bad.length===0,'W1 2026-12-16 以降の断片すべてに「マニュアル:」の行がある'+(bad.length?'（'+bad.join(' / ')+'）':''));
 ok(checkFragment('x','利用者向け: なし\n').length===1,'W2 行が無い断片は検出する');
 ok(checkFragment('x','マニュアル: 変更なし\n').length===1&&checkFragment('x','マニュアル: 変更なし（テストだけの変更）\n').length===0,'W3 「変更なし」は理由つきでだけ通る');
