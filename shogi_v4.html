@@ -63,6 +63,7 @@ input[type=text]{height:44px;padding:0 12px;border:1px solid #ccc;border-radius:
 select{height:44px;padding:0 8px;border:1px solid #ccc;border-radius:8px;font-size:16px;font-family:inherit;background:#fff} /* INPUT-STD-001 (#715): 16px 未満は iOS フォーカス時自動ズームの原因（15→16px） */
 button{cursor:pointer;padding:10px 16px;border-radius:8px;border:1px solid #ccc;background:#fff;font-size:15px;font-family:inherit;-webkit-tap-highlight-color:transparent}
 .btn-primary{background:#1F3864;color:#fff;border-color:#1F3864}
+#addBtn{min-height:44px} /* TEXT-ROW-ALIGN-001: 隣の入力欄（44px）と高さをそろえる（書体によってはボタンが 43px になる） */
 .btn-success{background:#27500A;color:#fff;border-color:#27500A}
 .btn-danger{background:#A32D2D;color:#fff;border-color:#A32D2D}
 .btn-sm{padding:6px 12px;font-size:15px}
@@ -706,7 +707,7 @@ body.live-qr-open{overflow:hidden}
         <div class="setup-date-note">報告書・印刷・クラウド送信に使う日付です。最終結果タブ「大会報告書」の開催日と同じものです。</div>
       </div>
       <div class="section" id="tournament-kind-section">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
           <h2 style="margin:0;font-size:15px">大会の種類</h2>
           <select id="inp-tournament-kind" style="font-size:16px;padding:4px 8px">
             <option value="normal">📘 通常の大会（名簿とつなぐ）</option>
@@ -733,7 +734,7 @@ body.live-qr-open{overflow:hidden}
            ここを変えるだけで N 回戦制に対応する。開始後(state.started)は誤操作防止のため変更不可＝renderRoundsControl が
            value/disabled/注記を毎描画同期し、選択肢(3〜7＋現在値・#769)も renderRoundsControl が動的生成する。 -->
       <div class="section" id="rounds-config-section">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
           <h2 style="margin:0;font-size:15px">回戦数（全クラス既定）</h2>
           <select id="inp-rounds" style="font-size:16px;padding:4px 8px"></select>
           <span id="rounds-config-note" style="font-size:15px;color:#888"></span>
@@ -943,7 +944,7 @@ body.live-qr-open{overflow:hidden}
     </div>
     <div class="section no-print rep-form" style="margin-top:16px">
       <!-- HELP-UX-002 (#322): 見出し脇「？ ヘルプ」。click は bindReportEvents で openHelpModal('report') に結線。 -->
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
+      <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:12px">
         <h2 style="margin:0">大会報告書</h2>
         <button type="button" id="helpBtnReport" class="btn-sm" title="報告書の作り方をヘルプで表示します" aria-label="報告書の作り方ヘルプ" style="font-size:15px;padding:2px 12px;font-weight:400;white-space:nowrap;min-height:44px">？ ヘルプ</button>
       </div>
@@ -11168,7 +11169,7 @@ function buildCurrentPairingsHtml(cls, roundNum, done){
   if(state.pairings[cls].length===0)return '';
   var html='';
   var duplicatePlayers=getDuplicatePlayersInPairings(cls);
-  html+='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h3>'+roundNum+'回戦 組み合わせ</h3><span style="background:#2E75B6;color:#fff;padding:4px 12px;border-radius:20px;font-size:15px">'+roundNum+' / '+roundsForClass(cls)+'回戦</span></div>';
+  html+='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">'+roundNum+'回戦 組み合わせ</h3><span style="background:#2E75B6;color:#fff;padding:4px 12px;border-radius:20px;font-size:15px">'+roundNum+' / '+roundsForClass(cls)+'回戦</span></div>';
   if(duplicatePlayers.length>0){
     html+='<div class="alert alert-err">同じ選手が複数の対局に入っています：'+escapeHtml(duplicatePlayers.map(function(pid){return getName(pid,cls);}).join('、'))+'</div>';
   }
