@@ -62,8 +62,8 @@ const wait = (page, ms) => page.waitForTimeout(ms);
   await page.evaluate(async () => { document.getElementById('liveDisplayMode').value = 'given+no'; const p = liveStartBroadcastUI(function(){}); await new Promise((r) => setTimeout(r, 150)); const m = document.getElementById('app-modal'); const b = Array.from(m.querySelectorAll('button')).find((x) => /OK|はい|開始/.test(x.innerText)) || m.querySelectorAll('button')[m.querySelectorAll('button').length - 1]; b.click(); await p; liveRefreshToggleUI(); await new Promise((r) => setTimeout(r, 100)); });
   let u = await page.evaluate(UI);
   ok(u.active && u.rec && JSON.parse(u.rec).slug === SLUG && JSON.parse(u.rec).mode === 'given+no', 'A1 始めると、公開コードと表示名がこの端末に控えられる');
-  const leak = await page.evaluate((slug) => { const main = Object.keys(localStorage).filter((k) => k !== 'shogi_live_session_v1').map((k) => localStorage.getItem(k)).join('\n'); return { inState: JSON.stringify(state).indexOf(slug) >= 0, inOther: main.indexOf(slug) >= 0, inBackup: (typeof buildBackupJson === 'function' ? String(buildBackupJson()) : JSON.stringify(state)).indexOf(slug) >= 0 }; }, SLUG);
-  ok(!leak.inState && !leak.inOther && !leak.inBackup, 'A2 控えは大会データ・バックアップには入らない（公開コードを持ち出さない）');
+  const leak = await page.evaluate((slug) => { const main = Object.keys(localStorage).filter((k) => k !== 'shogi_live_session_v1').map((k) => localStorage.getItem(k)).join('\n'); return { inState: JSON.stringify(state).indexOf(slug) >= 0, inOther: main.indexOf(slug) >= 0, inBackup: String(serializeTournamentBackup(state, new Date().toISOString(), readClubProfileRaw())).indexOf(slug) >= 0, backupLen: String(serializeTournamentBackup(state, new Date().toISOString(), readClubProfileRaw())).length }; }, SLUG);
+  ok(!leak.inState && !leak.inOther && !leak.inBackup && leak.backupLen > 100, 'A2 控えは大会データにも、実際に書き出されるバックアップ（serializeTournamentBackup）にも入らない');
 
   console.log('【2. 開き直す（接続できない状態）→ 配信が続いていると分かる】');
   await page.reload(); await wait(page, 600);
@@ -98,6 +98,7 @@ const wait = (page, ms) => page.waitForTimeout(ms);
   const stop = calls.filter((c) => c.name === 'stop_live_session');
   ok(stop.length === 1 && stop[0].args.slug === SLUG, 'D1 前の公開コードに対して停止が送られる');
   ok(!calls.some((c) => c.name === 'start_live_session'), 'D2 止めるために開始し直していない（QR を作り直さない）');
+  ok(!calls.some((c) => c.name === 'publish_live_snapshot'), 'D2b 止めるための接続では、成績を送っていない');
   ok(!u.has && !u.rec && !u.bar && u.btn === '📡 ライブ配信を開始' && /配信を停止しました/.test(u.status), 'D3 止まったあとは、控えもバーも消え、ボタンは「開始」に戻る');
   await page.reload(); await wait(page, 500);
   u = await page.evaluate(UI);
@@ -126,13 +127,13 @@ const wait = (page, ms) => page.waitForTimeout(ms);
   ok(!!pub2 && /"name":"1番"/.test(JSON.stringify(pub2.args)) && !/架空|太郎|かくう/.test(JSON.stringify(pub2.args)), 'F1 控えの表示名が読めないとき、送る中身は番号のみ');
   await page.click('#liveBarStopBtn'); await wait(page, 300);
 
-  console.log('【7. すでに終わっている配信 → 控えを片付ける】');
+  console.log('【7. すでに終わっている配信】');
   await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'no' })), SLUG);
   await page.reload(); await wait(page, 500);
   await page.evaluate(STUB, { session: true, pub: false });
-  await page.click('#liveBarStopBtn'); await wait(page, 400);
+  await page.evaluate(async () => { _liveResumePending = null; await liveResumeBoot(function (m) { applyCloudStatus(document.getElementById('liveStatus'), m); }); await new Promise((r) => setTimeout(r, 200)); liveRefreshToggleUI(); });
   u = await page.evaluate(UI);
-  ok(!u.has && !u.rec && !u.bar && /前の配信は、すでに終了しています/.test(u.status), 'G1 終わっている配信: 控えとバーを消し、その旨を出す');
+  ok(!u.has && !u.rec && !u.bar && /前の配信は、すでに終了しています/.test(u.status), 'G1 開き直したとき、終わっている配信なら控えとバーを消し、その旨を出す');
   ok((await page.evaluate(() => window.__calls.length)) === 0, 'G2 終わっている配信には何も送らない');
 
   console.log('【8. 公開中かどうか確かめられないとき → 引き継いで止める（止める側に倒す）】');
@@ -154,6 +155,147 @@ const wait = (page, ms) => page.waitForTimeout(ms);
   await page.click('#liveBarStopBtn'); await wait(page, 400);
   u = await page.evaluate(UI);
   ok(!u.has && !u.rec && !u.bar && /配信を停止しました/.test(u.status), 'I2 もう一度押すと止まる');
+
+  console.log('【11. 別のタブで始めた別の配信の控えを消さない（Codex #1021）】');
+  //   このタブは配信 X を引き継いでいる。別のタブが X を止めて Y を始めた（控えは Y）。このタブで X を止めても、Y の控えは残す。
+  const SLUG_Y = 'live-YYYYyyyy0123456789abcdefYYYYyy02';
+  await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'no' })), SLUG);
+  await page.reload(); await wait(page, 500);
+  await page.evaluate(STUB, { session: true, pub: true });
+  await page.evaluate(async () => { _liveResumePending = null; await liveResumeBoot(function(){}); await new Promise((r) => setTimeout(r, 200)); });
+  await page.evaluate((y) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: y, mode: 'given+no' })), SLUG_Y);
+  await page.click('#liveBarStopBtn'); await wait(page, 400);
+  const recY = await page.evaluate(() => localStorage.getItem('shogi_live_session_v1'));
+  ok(!!recY && JSON.parse(recY).slug === SLUG_Y, 'L1 引き継いだ配信 X を止めても、別のタブが始めた配信 Y の控えは残る');
+  await page.reload(); await wait(page, 500);
+  u = await page.evaluate(UI);
+  ok(u.has && u.btn === '⏹ ライブ配信を停止' && u.selValue === 'given+no', 'L2 開き直すと、Y が続いていると分かり、止められる');
+  //   引き継ぎ待ちの X を止める場合も同じ
+  await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'no' })), SLUG);
+  await page.reload(); await wait(page, 500);
+  await page.evaluate(STUB, { session: true, pub: true });
+  await page.evaluate((y) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: y, mode: 'no' })), SLUG_Y);
+  await page.click('#liveBarStopBtn'); await wait(page, 400);
+  const recY2 = await page.evaluate(() => ({ rec: localStorage.getItem('shogi_live_session_v1'), stops: window.__calls.filter((c) => c.name === 'stop_live_session').map((c) => c.args.slug) }));
+  ok(!!recY2.rec && JSON.parse(recY2.rec).slug === SLUG_Y && recY2.stops.length === 1 && recY2.stops[0] === SLUG, 'L3 引き継ぎ待ちの X を止めたときも、Y の控えは残る（止めたのは X）');
+  await page.evaluate(() => localStorage.removeItem('shogi_live_session_v1'));
+
+  console.log('【12. 起動時の引き継ぎの最中に「停止」を押しても、停止が実行される（Codex #1021）】');
+  await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'no' })), SLUG);
+  await page.reload(); await wait(page, 500);
+  await page.evaluate(STUB, { session: true, pub: true });
+  const race = await page.evaluate(async () => {
+    // 公開中かの確認を遅らせ、そのあいだに「停止」を押す
+    let release; const gate = new Promise((r) => { release = r; });
+    const realFetch = window.fetch;
+    window.fetch = function () { return gate.then(() => realFetch.apply(window, arguments)); };
+    _liveResumePending = null;
+    const boot = liveResumeBoot(function(){});
+    await new Promise((r) => setTimeout(r, 80));
+    const stopP = liveStopBroadcastUI(function (m) { applyCloudStatus(document.getElementById('liveStatus'), m); });
+    await new Promise((r) => setTimeout(r, 80));
+    release();
+    const rs = await stopP; await boot; await new Promise((r) => setTimeout(r, 300));
+    liveRefreshToggleUI();
+    return { rs: rs, stops: window.__calls.filter((c) => c.name === 'stop_live_session').length, has: liveHasSession(), rec: localStorage.getItem('shogi_live_session_v1'), timer: _livePublishTimer };
+  });
+  ok(race.stops >= 1, 'M1 引き継ぎの最中に押した「停止」が、取り落とされずに送られる（' + race.stops + ' 回）');
+  ok(!race.has && !race.rec, 'M2 そのあと、配信中の表示も控えも残らない');
+  const afterRace = await page.evaluate(async () => { const n = window.__calls.length; liveSchedulePublish(); await new Promise((r) => setTimeout(r, 2600)); return window.__calls.length - n; });
+  ok(afterRace === 0, 'M3 止めたあとは、成績を入力しても何も送られない');
+
+  //   逆の順: 「停止」が接続を待っているあいだに、起動時の引き継ぎが先に済む
+  await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'no' })), SLUG);
+  await page.reload(); await wait(page, 500);
+  await page.evaluate(STUB, { session: true, pub: true });
+  const race2 = await page.evaluate(async () => {
+    let release; const gate = new Promise((r) => { release = r; });
+    const realFetch = window.fetch;
+    window.fetch = function () { return gate.then(() => realFetch.apply(window, arguments)); };
+    _liveResumePending = null;
+    const boot = liveResumeBoot(function(){});
+    await new Promise((r) => setTimeout(r, 80));           // 引き継ぎは「公開中か」の確認待ち
+    const realDeps = loadCloudDeps;
+    loadCloudDeps = function () { return new Promise((r) => setTimeout(r, 250)).then(() => realDeps()); }; // 停止の接続を遅らせる
+    const stopP = liveStopBroadcastUI(function (m) { applyCloudStatus(document.getElementById('liveStatus'), m); });
+    release();                                              // そのあいだに引き継ぎが済む
+    await boot; await new Promise((r) => setTimeout(r, 60));
+    const adoptedMid = liveIsActive();
+    const rs = await stopP; loadCloudDeps = realDeps; await new Promise((r) => setTimeout(r, 300));
+    liveRefreshToggleUI();
+    return { adoptedMid: adoptedMid, stops: window.__calls.filter((c) => c.name === 'stop_live_session').length, has: liveHasSession(), rec: localStorage.getItem('shogi_live_session_v1') };
+  });
+  ok(race2.adoptedMid, 'M4 前提: 「停止」が接続を待っているあいだに、引き継ぎが先に済んだ');
+  ok(race2.stops >= 1 && !race2.has && !race2.rec, 'M5 その場合も「停止」は取り落とされず、配信が止まる（' + race2.stops + ' 回）');
+
+  console.log('【13. 大会が入れ替わったあとは、前の公開コードへ成績を送らない（Codex #1021）】');
+  //   名前を出す設定で配信 → 開き直す（接続できない）→ 全リセットして別の大会を登録 → 接続できるようになってから「停止」
+  await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'full' })), SLUG);
+  await page.reload(); await wait(page, 500);
+  await page.evaluate(STUB, { offline: true });
+  await page.evaluate(async () => {
+    const p = resetAll(); await new Promise((r) => setTimeout(r, 200));
+    const m = document.getElementById('app-modal'); const b = Array.from(m.querySelectorAll('button')); (b.find((x) => /リセット|OK|はい/.test(x.innerText)) || b[b.length - 1]).click();
+    await new Promise((r) => setTimeout(r, 400));
+    state.classes = [{ id:'A', name:'Aクラス', started:true }];
+    state.players = { A:[{ id:'q1', name:'別大会 花子', yomi:'べつたいかい はなこ', entry_no:1, member:'member', grade:'ippan', cls:'A' }, { id:'q2', name:'別大会 月子', yomi:'べつたいかい つきこ', entry_no:2, member:'member', grade:'ippan', cls:'A' }] };
+    state.results = { A:[] }; state.pairings = { A:[{p1:'q1',p2:'q2'}] }; save();
+  });
+  let recC = await page.evaluate(() => JSON.parse(localStorage.getItem('shogi_live_session_v1') || 'null'));
+  ok(recC && recC.slug === SLUG && recC.changed === true, 'N1 全リセットで、控えに「大会が入れ替わった」印が付く（控えそのものは残る＝止められる）');
+  await page.evaluate(STUB, { session: true, pub: true });
+  await page.evaluate(async () => { window.dispatchEvent(new Event('online')); liveSchedulePublish(); await new Promise((r) => setTimeout(r, 400)); });
+  u = await page.evaluate(UI);
+  ok(u.has && !u.active && (await page.evaluate(() => window.__calls.length)) === 0, 'N2 ネットが戻っても・成績を入力しても、引き継がず、何も送らない');
+  await page.reload(); await wait(page, 500);
+  await page.evaluate(STUB, { session: true, pub: true });
+  await page.evaluate(async () => { _liveResumePending = null; await liveResumeBoot(function (m) { applyCloudStatus(document.getElementById('liveStatus'), m); }); await new Promise((r) => setTimeout(r, 300)); });
+  u = await page.evaluate(UI);
+  ok(u.has && !u.active && /大会のデータが入れ替わったので、成績は送っていません/.test(u.barMsg) && (await page.evaluate(() => window.__calls.length)) === 0, 'N3 開き直しても同じ。バーに「入れ替わったので送っていない。停止を」と出る');
+  await page.click('#liveBarStopBtn'); await wait(page, 400);
+  const callsN = await page.evaluate(() => window.__calls);
+  u = await page.evaluate(UI);
+  ok(callsN.length === 1 && callsN[0].name === 'stop_live_session' && callsN[0].args.slug === SLUG && !/別大会|花子|月子/.test(JSON.stringify(callsN)), 'N4 「停止」で送られるのは停止だけ。別の大会の名前・成績は、前の公開コードへ一度も送られない');
+  ok(!u.has && !u.rec, 'N5 止まったあとは、控えも表示も残らない');
+  //   バックアップからの復元でも同じ印が付く
+  await page.evaluate((s) => { localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'no' })); applyLoadedJson(JSON.stringify(state)); }, SLUG);
+  recC = await page.evaluate(() => JSON.parse(localStorage.getItem('shogi_live_session_v1') || 'null'));
+  ok(recC && recC.changed === true, 'N6 バックアップからの復元でも、控えに同じ印が付く');
+  await page.evaluate(() => localStorage.removeItem('shogi_live_session_v1'));
+
+  console.log('【14. 引き継ぎ待ちから、送信が自分で再開する（Codex #1021）】');
+  await page.evaluate(SETUP);
+  await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'no' })), SLUG);
+  await page.reload(); await wait(page, 500);
+  u = await page.evaluate(UI);
+  ok(u.has && !u.active, 'P0 前提: 開き直して、引き継ぎ待ち');
+  await page.evaluate(STUB, { session: true, pub: true });
+  await page.evaluate(async () => { _liveResumeAdoptAt = 0; liveSchedulePublish(); await new Promise((r) => setTimeout(r, 500)); });
+  u = await page.evaluate(UI);
+  ok(u.active && (await page.evaluate(() => window.__calls.some((c) => c.name === 'publish_live_snapshot'))), 'P1 接続できる状態で成績を入力すると、引き継いで送信が再開する');
+  await page.click('#liveBarStopBtn'); await wait(page, 300);
+  await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'no' })), SLUG);
+  await page.reload(); await wait(page, 500);
+  await page.evaluate(STUB, { session: true, pub: true });
+  await page.evaluate(async () => { window.dispatchEvent(new Event('online')); await new Promise((r) => setTimeout(r, 500)); });
+  u = await page.evaluate(UI);
+  ok(u.active, 'P2 ネットにつながり直したときも、引き継いで送信が再開する');
+  await page.click('#liveBarStopBtn'); await wait(page, 300);
+
+  console.log('【15. 控えを保存できなかったとき、始めた場所に知らせる（Codex #1021）】');
+  await page.evaluate(STUB, { session: true, pub: true });
+  await page.evaluate(async () => {
+    const orig = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) { if (k === 'shogi_live_session_v1') throw new Error('quota'); return orig.apply(this, arguments); };
+    document.getElementById('liveDisplayMode').value = 'no';
+    const p = liveStartBroadcastUI(function (m) { applyCloudStatus(document.getElementById('liveStatus'), m); }); await new Promise((r) => setTimeout(r, 150));
+    const m = document.getElementById('app-modal'); const b = Array.from(m.querySelectorAll('button')); (b.find((x) => /OK|はい|開始/.test(x.innerText)) || b[b.length - 1]).click();
+    await p; liveRefreshToggleUI(); await new Promise((r) => setTimeout(r, 100));
+    Storage.prototype.setItem = orig;
+  });
+  u = await page.evaluate(UI);
+  ok(u.active && !u.rec && /控えを保存できませんでした。アプリを閉じる前に、必ず「配信を停止」を押してください/.test(u.status) && /閉じる前に必ず「配信を停止」/.test(u.barMsg), 'Q1 控えを書けなかったら、配信欄とバーの両方に「閉じる前に必ず停止を」と出る');
+  await page.click('#liveBarStopBtn'); await wait(page, 300);
 
   console.log('【10. 壊れた控え・参加者側の画面】');
   for (const bad of ['{', '{"slug":"x"}', '{"slug":123}', '"live-abcdefgh"', '{"slug":"live-<script>"}']) {
