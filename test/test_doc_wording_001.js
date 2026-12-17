@@ -84,7 +84,11 @@ const inCheckList = (seg) => seg.ctx.some((c) => /check-list/.test(c.cls));
 const noQuote = (t) => t.replace(/「[^「」]*」/g, '「」');
 const POLITE_END = /(ます|です|ません|ました|でした|ください|でしょう)$/;
 const PLAIN_END = /(する|した|れる|ない|なる|出る|押す|選ぶ|使う|取る|ある|いる|できる|である|見る|探す|進む|入る|直す|消す|残る|付く|変わる|組む|始める|作る|送る|開く|決まる|決める|分かる|読める|戻る|止まる|渡す|載る|済む|行う|選べる|使える|試せる|変えられる|見られる)$/;
-const tail = (t) => t.replace(/[）」\s]+$/, '');   // 文末の閉じかっこを外した形
+const tail = (t) => {   // 文末のかっこ書き（補足）と閉じかっこを外して、主文の述語を出す
+  let p = null;
+  while (p !== t) { p = t; t = t.replace(/\s+$/, '').replace(/（[^（）]*）$/, '').replace(/[）」]+$/, ''); }
+  return t;
+};
 
 function check(file, style, html) {
   const bad = [];
@@ -139,6 +143,10 @@ ok(check('x', 'polite', wrap('<p>初期設定は4回戦です。</p><p>既定は
 ok(check('x', 'polite', wrap('<p>4回戦が終わったら表彰します。</p>')).some((b) => /^R4/.test(b)), 'Z10b 断りの無い「4回戦」は挙げる');
 ok(check('x', 'polite', wrap('<p>バックアップを保存しました。</p><p>昨日は大会でした。</p>')).length === 0, 'Z11 「〜しました」「〜でした」を言い切りと取り違えない');
 ok(check('x', 'plain', wrap('<p>バックアップを保存しました。</p>')).some((b) => /^R3/.test(b)), 'Z11b 言い切りの文書の「〜しました」は挙げる');
+// Codex 2巡目: 文末にかっこ書きの補足がある文
+ok(check('x', 'polite', '<body><p>ボタンを押します（任意）</p></body>').some((b) => /^R2/.test(b)), 'Z12 かっこ書きで終わる文の「。」抜けを見つける');
+ok(check('x', 'polite', '<body><p>ボタンを押す（任意）。</p></body>').some((b) => /^R3/.test(b)), 'Z12b かっこ書きの前の言い切りを見つける');
+ok(check('x', 'polite', '<body><p>ボタンを押します（任意）。</p><p>押すと「受付を取り消す（一覧から削除）」が出ます。</p></body>').length === 0, 'Z12c 正しい文と、「…」で引いたかっこ付きのボタン名は挙げない');
 
 // ---- Codex 1巡目（PR #1019）で見つかった、事実と違う説明の再発止め
 const FT = fs.readFileSync(path.join(root, 'docs/manual_first_time.html'), 'utf8');
@@ -146,6 +154,10 @@ const IDX0 = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 ok(Object.keys(DOCS).every((f) => fs.readFileSync(path.join(root, f), 'utf8').indexOf('対局に登録されていません') < 0), 'D1 いまのアプリに無い表示（「…対局に登録されていません」）を案内していない');
 ok(/押してはいけないボタンは3つだけ/.test(FT) && (FT.match(/📡 ライブ配信を開始/g) || []).length >= 2 && !/の2つだけです|この2つ以外/.test(FT), 'D2 練習中に押さないボタンに「📡 ライブ配信を開始」も入っている（注意書きとおさらいの両方）');
 ok(/最後の回戦も、勝敗を入力して「○回戦 確定して次へ」を押します。/.test(IDX0) && !/最後の勝敗をアプリに入力すると、「最終結果」タブに順位がすぐ表示/.test(IDX0), 'D3 運営サイト: 最後の回戦も確定してから順位を見る、と書いてある');
+const PR = fs.readFileSync(path.join(root, 'docs/manual_print.html'), 'utf8'), SP = fs.readFileSync(path.join(root, 'docs/manual_sp.html'), 'utf8');
+ok(!/ブラウザが落ちた・誤ってリセットした/.test(PR) && /ブラウザが落ちた・タブを閉じた<\/td>\s*<td>アプリを開き直します/.test(PR) && /ブラウザが落ちた・タブを閉じた<\/strong>：開き直すだけ/.test(SP), 'D5 ブラウザが落ちただけのときに、バックアップからの復元を案内していない（印刷版・スマホ版）');
+ok([FT, PR, SP].every((d) => /ファイルに保存/.test(d)), 'D6 ホーム画面のアプリでは共有画面で「ファイルに保存」を選ぶ、と3本に書いてある');
+ok(/部分開始のときは、続けて<span class="btn">未手合いをまとめて1局目作成<\/span>を押して対局を作る/.test(SP), 'D7 スマホ版: 部分開始のあとに対局を作る操作が書いてある');
 ok(/全員が1回ずつもらうまで、同じ人が2回目の抜け番になることはありません。/.test(IDX0), 'D4 運営サイト: 抜け番の説明に「全員が1回ずつもらうまで」の断りがある');
 
 // ---- 運営サイトからマニュアルへの入口（作者裁定 2026-12-17: 「はじめに読む」は はじめての運営マニュアル）
