@@ -103,7 +103,10 @@ function check(file, style, html) {
   segments(html).forEach((seg) => {
     const t = seg.text;
     BANNED.forEach((b) => { if (b[0].test(t)) bad.push('R1 ' + b[1] + ': ' + t.slice(0, 40)); });
-    if (/[4４四]回戦/.test(t) && !/初め|初期|既定|3〜7|4回戦まで待/.test(t)) bad.push('R4 「4回戦」の決め打ち: ' + t.slice(0, 40));
+    // R4 は文ごとに見る（別の文にある「初め」で見逃さない）。断りは「4回戦」と同じ文の中に要る。
+    t.split(/[。！？!?]/).forEach((sen) => {
+      if (/[4４四]回戦/.test(sen) && !/初め(は|の設定|の値)|初期(設定|値)|既定|3〜7|4回戦まで待/.test(sen)) bad.push('R4 「4回戦」の決め打ち: ' + sen.trim().slice(0, 40));
+    });
     if (!isProse(seg)) return;
     // R2
     const endsSentence = /[。！？!?]$/.test(t) || /[。！？!?][）」]$/.test(t);
@@ -160,7 +163,7 @@ ok(check('x', 'polite', '<body><p>ボタンを押します（任意）。</p><p>
 const FT = fs.readFileSync(path.join(root, 'docs/manual_first_time.html'), 'utf8');
 const IDX0 = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 ok(Object.keys(DOCS).every((f) => fs.readFileSync(path.join(root, f), 'utf8').indexOf('対局に登録されていません') < 0), 'D1 いまのアプリに無い表示（「…対局に登録されていません」）を案内していない');
-ok(/押してはいけないボタンは3つだけ/.test(FT) && (FT.match(/📡 ライブ配信を開始/g) || []).length >= 2 && !/の2つだけです|この2つ以外/.test(FT), 'D2 練習中に押さないボタンに「📡 ライブ配信を開始」も入っている（注意書きとおさらいの両方）');
+ok(/押してはいけないボタンは3つです/.test(FT) && (FT.match(/📡 ライブ配信を開始/g) || []).length >= 2 && !/の2つだけです|この2つ以外/.test(FT), 'D2 練習中に押さないボタンに「📡 ライブ配信を開始」も入っている（注意書きとおさらいの両方）');
 ok(/最後の回戦も、勝敗を入力して「○回戦 確定して次へ」を押します。/.test(IDX0) && !/最後の勝敗をアプリに入力すると、「最終結果」タブに順位がすぐ表示/.test(IDX0), 'D3 運営サイト: 最後の回戦も確定してから順位を見る、と書いてある');
 const PR = fs.readFileSync(path.join(root, 'docs/manual_print.html'), 'utf8'), SP = fs.readFileSync(path.join(root, 'docs/manual_sp.html'), 'utf8');
 ok(!/ブラウザが落ちた・誤ってリセットした/.test(PR) && /ブラウザが落ちた・タブを閉じた<\/td>\s*<td>アプリを開き直します/.test(PR) && /ブラウザが落ちた・タブを閉じた<\/strong>：開き直すだけ/.test(SP), 'D5 ブラウザが落ちただけのときに、バックアップからの復元を案内していない（印刷版・スマホ版）');
@@ -194,6 +197,12 @@ ok(!/ブラウザがシークレットモード（プライベートモード）
 ok(/機内モード/.test(IG) && /機内モード/.test(IDX0), 'D17 ホーム画面追加の手順にも、通信を切って開けるかの確かめがある');
 ok(!/氏名・ふりがな・会費区分は、参加者カードの「⋯ 編集」から直します/.test(IDX0) && /会費区分は、参加者一覧の各行にある選択欄/.test(IDX0), 'D18 運営サイト: 会費区分は一覧の選択欄で直す、と書いてある');
 ok([FT, PR, IDX0].every((d) => /了解が得られない方がいるときは、配信しないでください。/.test(d)) && /了解が得られない方がいるときは配信しない。/.test(SP), 'D19 ライブ配信の前に了解を得る・得られなければ配信しない、と4文書に書いてある（利用規約と同じ）');
+
+// Codex 6巡目
+ok(check('x', 'polite', '<body><p>初めに受付をします。4回戦が終わったら表彰します。</p></body>').some((b) => /^R4/.test(b)), 'Z16 別の文にある「初め」では、「4回戦」の決め打ちを見逃さない');
+ok(check('x', 'polite', '<body><p>回戦数は、初めは4回戦です。3〜7回戦から選べます。</p><p>最後の回戦まで繰り返します（初めの設定なら4回戦）。</p></body>').length === 0, 'Z16b 同じ文の中で断った「4回戦」は挙げない');
+ok([FT, PR, SP].every((d) => /別の場所（別の端末・USBメモリ・クラウドストレージ/.test(d)) && /別の端末・USBメモリ・クラウドストレージ/.test(IDX0), 'D21 バックアップは別の場所にもコピーする、とマニュアル3本と運営サイトに書いてある');
+ok(/「会員名簿」タブの会員と、「大会履歴」タブの過去の大会は、練習中に編集・削除しないでください。/.test(FT) && !/この3つ以外は、どのボタンを押しても大丈夫です。/.test(FT) && /会員名簿の会員と、過去の大会の履歴も、編集・削除しません。/.test(FT), 'D22 練習中は、本物の会員名簿と大会履歴を編集・削除しない、と注意書きとおさらいの両方にある');
 
 // ---- 運営サイトからマニュアルへの入口（作者裁定 2026-12-17: 「はじめに読む」は はじめての運営マニュアル）
 const IDX = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
