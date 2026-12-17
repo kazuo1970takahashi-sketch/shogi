@@ -210,6 +210,8 @@ ok([FT, PR, IDX0].every((d) => /参加者が1人だけのクラスは、対局�
 // Codex 8巡目
 ok([FT, PR, SP, IDX0].every((d) => /⏹ 配信を停止/.test(d)) && /アプリを閉じただけでは止まりません/.test(FT), 'D24 配信を終えるときは「⏹ 配信を停止」を押す、と4文書に書いてある（はじめての運営マニュアルにも）');
 
+ok(FT.indexOf('ライブ配信を使った場合は、<span class="btn">⏹ 配信を停止</span> を押します。') >= 0 && FT.indexOf('ライブ配信を使った場合は、<span class="btn">⏹ 配信を停止</span> を押します。') < FT.indexOf('ここまでやれば今日の分は完了です。') && FT.indexOf('片付け（3つ押して終わり）') < FT.indexOf('ライブ配信を使った場合は、<span class="btn">⏹ 配信を停止</span> を押します。'), 'D25 はじめての運営マニュアル第6章の片付け: 「今日の分は完了」の前に、配信の停止が書いてある');
+
 // ---- 運営サイトからマニュアルへの入口（作者裁定 2026-12-17: 「はじめに読む」は はじめての運営マニュアル）
 const IDX = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const first = /<a [^>]*href="([^"]+)"[^>]*>[^<]*はじめに読む[^<]*<\/a>/.exec(IDX);
