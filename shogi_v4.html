@@ -17293,10 +17293,18 @@ function liveResumeGetClient(){
 }
 // 引き継ぎ待ちの配信を、ふつうの「配信中」に戻す（送信も再開する）。
 //   大会が入れ替わっているときは引き継がない（送信を再開しない）。止めることは liveStopBroadcastUI でできる。
+// 別の画面（タブ）で全リセット・復元されると、端末の控えに印が付く。この画面の控え（メモリ）にも写す。
+function liveResumeSyncChanged(rec){
+  try{ var cur=liveResumeRead(); if(rec&&cur&&cur.slug===rec.slug&&cur.changed)rec.changed=true; }catch(e){}
+}
 function liveResumeAdopt(setStatus){
   setStatus=setStatus||function(){};
   var rec=_liveResumePending;
   if(!rec)return Promise.resolve({ok:false,step:'none'});
+  // 閲覧専用の画面（スマホ星取表・参加者側）からは、引き継がない＝成績を送らない。
+  //   閲覧画面は別の画面の保存を読み込むので、全リセット後の別の大会を、前の公開コードへ送ってしまう。
+  if(typeof isScoreboardRoute==='function'&&isScoreboardRoute())return Promise.resolve({ok:false,step:'viewer'});
+  liveResumeSyncChanged(rec);
   if(rec.changed){ setStatus('前の配信が続いています。大会のデータが入れ替わったので、成績は送っていません。「配信を停止」を押してください'); return Promise.resolve({ok:false,step:'changed-tournament'}); }
   return liveResumeGetClient().then(function(g){
     if(_liveResumePending!==rec)return {ok:liveIsActive()&&_liveSlug===rec.slug,step:'changed'}; // 待っている間に、別の経路で引き継ぎ・停止された
@@ -17313,6 +17321,8 @@ function liveResumeAdopt(setStatus){
       // 確かめているあいだに「停止」が押された（止められなかった場合も含む）→ 引き継がない。成績の送信を再開しない。
       //   停止の結果の表示は書き換えない。「QRを見せる」を押せば、あらためて引き継ぐ。
       if(rec.stopAsked)return {ok:false,step:'stop-asked'};
+      if(typeof isScoreboardRoute==='function'&&isScoreboardRoute())return {ok:false,step:'viewer'};
+      liveResumeSyncChanged(rec); // 確かめているあいだに、別の画面で全リセット・復元された
       rec.stale=!liveResumeStateIsLatest();
       if(rec.stale){ setStatus(LIVE_RESUME_STALE_MSG+'。止めるときは「配信を停止」を押してください'); return {ok:false,step:'stale-tab'}; }
       _liveClient=g.client;_liveSlug=rec.slug;_liveDisplayMode=rec.mode;_liveResumePending=null;
@@ -17368,7 +17378,16 @@ function initLiveResume(){
     if(typeof sbIsLiveRoute==='function'&&sbIsLiveRoute())return;
     var setSt=function(msg){ applyCloudStatus(document.getElementById('liveStatus'),msg); };
     try{ _liveResumeBootRaw=localStorage.getItem(STORAGE_KEY); }catch(eRaw){}
-    liveResumeBoot(setSt);
+    // 閲覧専用の画面（スマホ星取表）では始めない。運営の画面に戻ったときに始める。
+    var viewer=function(){ return typeof isScoreboardRoute==='function'&&isScoreboardRoute(); };
+    if(!viewer())liveResumeBoot(setSt);
+    if(typeof window!=='undefined'&&window.addEventListener){
+      window.addEventListener('hashchange',function(){
+        if(viewer()||liveHasSession())return;
+        try{ _liveResumeBootRaw=localStorage.getItem(STORAGE_KEY); }catch(eRaw2){}
+        liveResumeBoot(setSt);
+      });
+    }
     // ネットにつながり直したら、引き継ぎをもう一度試す（成績の送信を再開するため）。
     if(typeof window!=='undefined'&&window.addEventListener){
       window.addEventListener('online',function(){

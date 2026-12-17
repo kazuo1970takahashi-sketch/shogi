@@ -404,6 +404,40 @@ const wait = (page, ms) => page.waitForTimeout(ms);
   await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'no' })), SLUG);
   await page.goto(TARGET + '?live=' + SLUG + '#scoreboard'); await wait(page, 500);
   ok((await page.evaluate(() => liveHasSession())) === false, 'K 参加者側の画面（?live=）では、引き継ぎをしない');
+
+  console.log('【18. 閲覧専用の画面（スマホ星取表）からは引き継がない・別の画面の全リセットを見落とさない（Codex #1021 4巡目）】');
+  await page.goto(TARGET); await wait(page, 300);
+  await page.evaluate(SETUP);
+  await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'full' })), SLUG);
+  await page.goto(TARGET + '#scoreboard'); await page.reload(); await wait(page, 500);
+  await page.evaluate(STUB, { session: true, pub: true });
+  let v = await page.evaluate(async () => {
+    window.dispatchEvent(new Event('online')); liveSchedulePublish();
+    const direct = await liveResumeAdopt(function(){});
+    _liveResumePending = { slug: JSON.parse(localStorage.getItem('shogi_live_session_v1')).slug, mode: 'full', changed: false };
+    const forced = await liveResumeAdopt(function(){});
+    await new Promise((r) => setTimeout(r, 400));
+    const out = { has0: direct.step, forced: forced.step, active: liveIsActive(), calls: window.__calls.length, bar: (function () { const b = document.getElementById('live-bar'); return !!b && b.style.display !== 'none' && b.offsetParent !== null; })() };
+    _liveResumePending = null; liveUpdateBar('');
+    return out;
+  });
+  ok(v.has0 === 'none' && v.calls === 0 && !v.active, 'T1 スマホ星取表の画面では、開いても・ネットが戻っても、引き継ぎを始めず何も送らない');
+  ok(v.forced === 'viewer', 'T2 引き継ぎ待ちが残っていても、閲覧専用の画面からは引き継がない');
+  await page.evaluate(async () => { location.hash = ''; await new Promise((r) => setTimeout(r, 500)); liveRefreshToggleUI(); });
+  u = await page.evaluate(UI);
+  ok(u.has, 'T3 運営の画面に戻ると、前の配信が続いていると分かり、止められる');
+  await page.click('#liveBarStopBtn'); await wait(page, 400);
+  //   別の画面で全リセットされた（端末の控えに印）。この画面のメモリの控えは古いまま → 引き継がない
+  await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'full' })), SLUG);
+  await page.goto(TARGET); await page.reload(); await wait(page, 500);
+  await page.evaluate(STUB, { offline: true });
+  await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'full', changed: true })), SLUG);
+  await page.evaluate(STUB, { session: true, pub: true });
+  v = await page.evaluate(async () => { const memBefore = _liveResumePending && _liveResumePending.changed; _liveResumeBootRaw = localStorage.getItem(STORAGE_KEY); const r = await liveResumeAdopt(function(){}); await new Promise((r2) => setTimeout(r2, 300)); return { memBefore: memBefore, step: r.step, active: liveIsActive(), calls: window.__calls.length }; });
+  ok(v.memBefore === false && v.step === 'changed-tournament' && !v.active && v.calls === 0, 'T4 別の画面で全リセットされていたら（端末の控えに印）、この画面は引き継がず、何も送らない');
+  await page.click('#liveBarStopBtn'); await wait(page, 400);
+  u = await page.evaluate(UI);
+  ok(!u.has && !u.rec, 'T5 止めることはできる');
   await page.evaluate(() => localStorage.removeItem('shogi_live_session_v1'));
 
   ok(errs.length === 0, 'Z ページのエラーが無い' + (errs.length ? '（' + errs[0] + '）' : ''));
