@@ -11,7 +11,7 @@ const TARGET = arg ? (arg.startsWith('http') ? arg : 'file://' + path.resolve(ar
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL: ' + m); } };
 const SLUG = 'live-demoDEMOdemo0123456789abcdef01';
-// 差し替え: opts = { session:true|false, pub:true|false|null, stopError:false|true, offline:false|true }
+// 差し替え: opts = { session:true|false, pub:true|false|null, stopError:false|true, stopFalse:false|true, offline:false|true }
 const STUB = (opts) => {
   window.__calls = [];
   window.__opts = opts;
@@ -22,6 +22,7 @@ const STUB = (opts) => {
     rpc: function (name, args) {
       window.__calls.push({ name: name, args: args });
       if (name === 'start_live_session') return Promise.resolve({ data: window.__opts.newSlug || 'live-demoDEMOdemo0123456789abcdef01', error: null });
+      if (name === 'stop_live_session' && window.__opts.stopFalse) return Promise.resolve({ data: false, error: null });
       if (name === 'stop_live_session') return Promise.resolve(window.__opts.stopError ? { data: null, error: { message: '通信エラー（テスト）' } } : { data: true, error: null });
       return Promise.resolve({ data: 1, error: null });
     } }; } };
@@ -295,6 +296,73 @@ const wait = (page, ms) => page.waitForTimeout(ms);
   });
   u = await page.evaluate(UI);
   ok(u.active && !u.rec && /控えを保存できませんでした。アプリを閉じる前に、必ず「配信を停止」を押してください/.test(u.status) && /閉じる前に必ず「配信を停止」/.test(u.barMsg), 'Q1 控えを書けなかったら、配信欄とバーの両方に「閉じる前に必ず停止を」と出る');
+  await page.click('#liveBarStopBtn'); await wait(page, 300);
+
+  console.log('【16. 停止が「何も止めなかった」（false）と返ったら、止まったことにしない（Codex #1021 2巡目）】');
+  //   配信を始めたのとは別のクラブのアカウントでログインし直した場合、データベースはエラーではなく false を返す
+  await page.evaluate(SETUP);
+  await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'no' })), SLUG);
+  await page.reload(); await wait(page, 500);
+  await page.evaluate(STUB, { session: true, pub: true, stopFalse: true });
+  await page.click('#liveBarStopBtn'); await wait(page, 400);
+  u = await page.evaluate(UI);
+  ok(u.has && !!u.rec && /配信は続いています。この配信を始めたクラブの幹事アカウントでログインし直してから/.test(u.status), 'R1 引き継ぎ待ちの停止: false が返ったら控えもバーも残し、元のアカウントでの操作を案内する');
+  await page.evaluate(STUB, { session: true, pub: true });
+  await page.click('#liveBarStopBtn'); await wait(page, 400);
+  u = await page.evaluate(UI);
+  ok(!u.has && !u.rec, 'R2 元のアカウントに戻れば、同じボタンで止められる');
+  //   引き継いだあと（配信中）の停止でも同じ
+  await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'no' })), SLUG);
+  await page.reload(); await wait(page, 500);
+  await page.evaluate(STUB, { session: true, pub: true });
+  await page.evaluate(async () => { _liveResumePending = null; await liveResumeBoot(function(){}); await new Promise((r) => setTimeout(r, 200)); });
+  await page.evaluate(() => { window.__opts.stopFalse = true; });
+  await page.click('#liveBarStopBtn'); await wait(page, 400);
+  u = await page.evaluate(UI);
+  ok(u.has && !!u.rec && /この配信を始めたクラブの幹事アカウント/.test(u.barMsg), 'R3 配信中の停止: false が返ったら控えを残し、バーに案内を出す');
+  const afterFalse = await page.evaluate(async () => { const n = window.__calls.length; liveSchedulePublish(); await new Promise((r) => setTimeout(r, 2600)); return window.__calls.slice(n).filter((c) => c.name === 'publish_live_snapshot').length; });
+  ok(afterFalse === 0, 'R4 止められなかったあと、成績の送信が勝手に続かない');
+  //   すでに終わっている配信なら、false でも片付ける
+  await page.evaluate(() => { window.__opts.pub = false; });
+  await page.click('#liveBarStopBtn'); await wait(page, 400);
+  u = await page.evaluate(UI);
+  ok(!u.has && !u.rec, 'R5 false でも、配信がすでに終わっていると確かめられたら片付ける');
+
+  console.log('【17. 別の画面（タブ）の新しい成績を、古い成績で上書きしない（Codex #1021 2巡目）】');
+  await page.evaluate(SETUP);
+  await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'no' })), SLUG);
+  await page.reload(); await wait(page, 500);
+  await page.evaluate(STUB, { session: true, pub: true });
+  const stale = await page.evaluate(async () => {
+    let release; const gate = new Promise((r) => { release = r; });
+    const realFetch = window.fetch;
+    window.fetch = function () { return gate.then(() => realFetch.apply(window, arguments)); };
+    _liveResumePending = null;
+    _liveResumeBootRaw = localStorage.getItem(STORAGE_KEY);
+    const boot = liveResumeBoot(function (m) { applyCloudStatus(document.getElementById('liveStatus'), m); });
+    await new Promise((r) => setTimeout(r, 80));
+    // 別の画面が、あとから新しい成績を保存した
+    const other = JSON.parse(localStorage.getItem(STORAGE_KEY)); other.__otherTab = 'newer';
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(other));
+    release(); await boot; await new Promise((r) => setTimeout(r, 300));
+    return { active: liveIsActive(), has: liveHasSession(), pubs: window.__calls.filter((c) => c.name === 'publish_live_snapshot').length };
+  });
+  u = await page.evaluate(UI);
+  ok(!stale.active && stale.has && stale.pubs === 0, 'S1 別の画面があとから保存していたら、引き継がず、この画面の古い成績を送らない');
+  ok(/別の画面（タブ）でこの大会が更新されているので、この画面からは成績を送っていません/.test(u.barMsg), 'S2 バーに、その理由と「開き直して」が出る');
+  await page.evaluate(async () => { window.dispatchEvent(new Event('online')); await new Promise((r) => setTimeout(r, 400)); });
+  ok((await page.evaluate(() => window.__calls.filter((c) => c.name === 'publish_live_snapshot').length)) === 0, 'S3 ネットがつながり直しても、古い成績は送らない');
+  await page.click('#liveBarStopBtn'); await wait(page, 400);
+  u = await page.evaluate(UI);
+  const callsS = await page.evaluate(() => window.__calls.map((c) => c.name));
+  ok(!u.has && !u.rec && callsS.length === 1 && callsS[0] === 'stop_live_session', 'S4 その画面からでも、止めることはできる（送るのは停止だけ）');
+  //   開き直せば（この画面が最新を読み込めば）、引き継いで送る
+  await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'no' })), SLUG);
+  await page.reload(); await wait(page, 500);
+  await page.evaluate(STUB, { session: true, pub: true });
+  await page.evaluate(async () => { _liveResumePending = null; _liveResumeBootRaw = localStorage.getItem(STORAGE_KEY); await liveResumeBoot(function(){}); await new Promise((r) => setTimeout(r, 300)); });
+  u = await page.evaluate(UI);
+  ok(u.active && (await page.evaluate(() => window.__calls.some((c) => c.name === 'publish_live_snapshot'))), 'S5 開き直した画面は、引き継いで送信する');
   await page.click('#liveBarStopBtn'); await wait(page, 300);
 
   console.log('【10. 壊れた控え・参加者側の画面】');

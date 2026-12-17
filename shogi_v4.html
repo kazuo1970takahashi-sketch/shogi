@@ -17249,7 +17249,26 @@ function liveCheckPublic(slug){
 }
 var LIVE_RESUME_BAR_MSG='⚠ アプリを開き直しました。前の配信は続いています（成績の送信は止まっています）';
 var LIVE_RESUME_CHANGED_MSG='⚠ 前の配信が続いています。大会のデータが入れ替わったので、成績は送っていません。「配信を停止」を押してください';
-function liveResumeBarMsg(){ return (_liveResumePending&&_liveResumePending.changed)?LIVE_RESUME_CHANGED_MSG:LIVE_RESUME_BAR_MSG; }
+var LIVE_RESUME_STALE_MSG='前の配信が続いています。別の画面（タブ）でこの大会が更新されているので、この画面からは成績を送っていません。この画面を使うときは、開き直してください';
+var LIVE_STOP_NOT_OWNER_MSG='⚠ 配信を停止できませんでした。配信は続いています。この配信を始めたクラブの幹事アカウントでログインし直してから、もう一度「配信を停止」を押してください';
+var _liveResumeBootRaw=null; // 起動時に読んだ大会データ（別の画面があとから保存したかを見分ける）
+function liveResumeBarMsg(){ var r=_liveResumePending; return (r&&r.changed)?LIVE_RESUME_CHANGED_MSG:((r&&r.stale)?LIVE_RESUME_STALE_MSG:LIVE_RESUME_BAR_MSG); }
+// この画面の大会データが、端末に保存されている最新と同じか。
+//   同じブラウザの別の画面（タブ）があとから保存していると false（この画面の成績は古い＝前の公開コードへ送らない）。
+function liveResumeStateIsLatest(){
+  try{
+    var cur=localStorage.getItem(STORAGE_KEY);
+    if(cur==null)return true;
+    return cur===_liveResumeBootRaw||cur===JSON.stringify(state);
+  }catch(e){ return true; }
+}
+// stop_live_session は、止める行が無い（別のクラブのアカウントでログインしている等）とき、エラーではなく false を返す。
+//   そのときは「止まった」ことにしない。ただし、すでに終わっている配信なら片付けてよい。
+//   戻り値: true=止まっている（片付けてよい）／false=止められていない
+function liveStopConfirm(rs,slug){
+  if(!(rs&&rs.data===false))return Promise.resolve(true);
+  return liveCheckPublic(slug).then(function(pub){ return pub===false; });
+}
 // 前の配信に使う接続（ログイン確認まで）を作る。状態は変えない。同時に呼ばれても、接続づくりは1本。
 //   戻り値: {ok:true,client} ／ {ok:false,step,msg}
 function liveResumeGetClient(){
@@ -17289,6 +17308,9 @@ function liveResumeAdopt(setStatus){
         return {ok:false,step:'ended'};
       }
       if(rec.changed){ setStatus('前の配信が続いています。大会のデータが入れ替わったので、成績は送っていません。「配信を停止」を押してください'); return {ok:false,step:'changed-tournament'}; }
+      // 別の画面（タブ）があとから保存している → この画面の成績は古い。引き継がない（新しい成績を古い成績で上書きしない）。
+      rec.stale=!liveResumeStateIsLatest();
+      if(rec.stale){ setStatus(LIVE_RESUME_STALE_MSG+'。止めるときは「配信を停止」を押してください'); return {ok:false,step:'stale-tab'}; }
       _liveClient=g.client;_liveSlug=rec.slug;_liveDisplayMode=rec.mode;_liveResumePending=null;
       liveShowQr(rec.slug);
       liveUpdateBar('開き直したので、配信を引き継ぎました');
@@ -17303,6 +17325,7 @@ function liveResumeStop(setStatus){
   setStatus=setStatus||function(){};
   var rec=_liveResumePending;
   if(!rec)return Promise.resolve({ok:false,step:'none'});
+  rec.stopAsked=true; // 止めようとした配信は、止められなかったあとも、成績の送信を自動では再開しない
   setStatus('前の配信に接続しています…');
   return liveResumeGetClient().then(function(g){
     // 待っている間に、起動時の引き継ぎが先に済んだ → ふつうの停止へ（停止の依頼を取り落とさない）。
@@ -17313,10 +17336,13 @@ function liveResumeStop(setStatus){
     return g.client.rpc('stop_live_session',{slug:rec.slug}).then(function(rs){
       if(liveIsActive()&&_liveSlug===rec.slug)return liveStopBroadcastUI(setStatus);
       if(rs&&rs.error){ setStatus('⚠ 配信を停止できませんでした：'+((rs.error&&rs.error.message)||'不明')+'。配信は続いています。もう一度「配信を停止」を押してください'); return {ok:false,step:'rpc'}; }
-      if(_liveResumePending===rec)_liveResumePending=null;
-      liveResumeClear(rec.slug);liveHideQr();liveUpdateBar('');
-      setStatus('配信を停止しました（掲示したQR/URLは無効になりました）');
-      return {ok:true};
+      return liveStopConfirm(rs,rec.slug).then(function(stopped){
+        if(!stopped){ setStatus(LIVE_STOP_NOT_OWNER_MSG); return {ok:false,step:'not-owner'}; }
+        if(_liveResumePending===rec)_liveResumePending=null;
+        liveResumeClear(rec.slug);liveHideQr();liveUpdateBar('');
+        setStatus('配信を停止しました（掲示したQR/URLは無効になりました）');
+        return {ok:true};
+      });
     },function(e){
       setStatus('⚠ 配信を停止できませんでした：'+((e&&e.message)||e)+'。配信は続いています。ネットにつながってから、もう一度「配信を停止」を押してください');
       return {ok:false,step:'exception'};
@@ -17337,11 +17363,12 @@ function initLiveResume(){
   try{
     if(typeof sbIsLiveRoute==='function'&&sbIsLiveRoute())return;
     var setSt=function(msg){ applyCloudStatus(document.getElementById('liveStatus'),msg); };
+    try{ _liveResumeBootRaw=localStorage.getItem(STORAGE_KEY); }catch(eRaw){}
     liveResumeBoot(setSt);
     // ネットにつながり直したら、引き継ぎをもう一度試す（成績の送信を再開するため）。
     if(typeof window!=='undefined'&&window.addEventListener){
       window.addEventListener('online',function(){
-        if(_liveResumePending&&!_liveResumePending.changed){
+        if(_liveResumePending&&!_liveResumePending.changed&&!_liveResumePending.stopAsked){
           liveResumeAdopt(setSt).then(function(){ liveRefreshToggleUI(); if(_liveResumePending)liveUpdateBar(liveResumeBarMsg()); });
         }
       });
@@ -17598,18 +17625,21 @@ function liveStopBroadcastUI(setStatus){
     liveHideQr();liveUpdateBar('');
   }
   // LIVE-RESUME-001: 止められなかったときは「止まった」ことにしない。控えを残し、もう一度止められる状態にする。
-  function stopFailed(msg){
+  function stopFailed(msg,barMsg){
     clearLocal();
     var curRec=liveResumeRead();
-    _liveResumePending={slug:slug,mode:mode,changed:!!(curRec&&curRec.slug===slug&&curRec.changed)};
-    liveUpdateBar('⚠ 配信を停止できていません。もう一度「配信を停止」を押してください');
+    _liveResumePending={slug:slug,mode:mode,changed:!!(curRec&&curRec.slug===slug&&curRec.changed),stopAsked:true};
+    liveUpdateBar(barMsg||'⚠ 配信を停止できていません。もう一度「配信を停止」を押してください');
     setStatus(msg);
   }
   return client.rpc('stop_live_session',{slug:slug}).then(function(rs){
     if(rs&&rs.error){ stopFailed('⚠ 配信を停止できませんでした：'+((rs.error&&rs.error.message)||'不明')+'。配信は続いています。もう一度「配信を停止」を押してください'); return {ok:false,step:'rpc'}; }
-    clearLocal();liveResumeClear(slug);
-    setStatus('配信を停止しました（掲示したQR/URLは無効になりました）');
-    return {ok:true};
+    return liveStopConfirm(rs,slug).then(function(stopped){
+      if(!stopped){ stopFailed(LIVE_STOP_NOT_OWNER_MSG,LIVE_STOP_NOT_OWNER_MSG); return {ok:false,step:'not-owner'}; }
+      clearLocal();liveResumeClear(slug);
+      setStatus('配信を停止しました（掲示したQR/URLは無効になりました）');
+      return {ok:true};
+    });
   }).catch(function(e){
     stopFailed('⚠ 配信を停止できませんでした：'+((e&&e.message)||e)+'。配信は続いています。ネットにつながってから、もう一度「配信を停止」を押してください');
     return {ok:false,step:'exception'};
@@ -17623,7 +17653,7 @@ function liveToggleBroadcastUI(setStatus){
 function liveSchedulePublish(){
   if(!liveIsActive()){
     // LIVE-RESUME-001: 引き継ぎ待ちのあいだに成績が入力された → 引き継ぎをもう一度試す（できれば、そこで送信も再開する）。試すのは 10 秒に 1 回まで。
-    if(_liveResumePending&&!_liveResumePending.changed){
+    if(_liveResumePending&&!_liveResumePending.changed&&!_liveResumePending.stopAsked){
       var nowR=Date.now();
       if(nowR-_liveResumeAdoptAt>=10000){
         _liveResumeAdoptAt=nowR;
