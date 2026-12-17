@@ -238,7 +238,7 @@ function readDoc(rel) { try { return fs.readFileSync(path.join(root, rel), 'utf8
     assert(doc.indexOf('受付が落ち着いたら1回') >= 0, 'E3 ' + name + ' に【いつ押す】受付が落ち着いたら1回');
     assert(doc.indexOf('参加記録') >= 0 && doc.indexOf('消えるもの') >= 0, 'E4 ' + name + ' に【何が起きる】参加記録が付く・消えるものは無い');
     assert(doc.indexOf('何度押しても') >= 0 && doc.indexOf('ふりがな') >= 0, 'E5 ' + name + ' に【間違えても】何度押しても安全・ふりがな衝突だけ確認');
-    assert(doc.indexOf('自動で止まり') >= 0 && doc.indexOf('ゲスト大会') >= 0, 'E6 ' + name + ' に【ゲスト大会では】自動で止まる（理由が表示される）');
+    assert(/自動で止ま(り|る)/.test(doc) && doc.indexOf('ゲスト大会') >= 0, 'E6 ' + name + ' に【ゲスト大会では】自動で止まる（理由が表示される）');
   });
   // #760 の思想: 「押してはいけない」ではなく「ガードが自動で止める」型で書く（人間の注意力に依存しない）
   SURFACES.forEach(function (pair) {
