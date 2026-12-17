@@ -17259,7 +17259,7 @@ function liveResumeBarMsg(){ var r=_liveResumePending; return (r&&r.changed)?LIV
 function liveResumeStateIsLatest(){
   try{
     var cur=localStorage.getItem(STORAGE_KEY);
-    if(cur==null)return true;
+    if(cur==null)return _liveResumeBootRaw==null; // 起動時にはあった大会データが消えている＝別の画面で全リセットされた
     return cur===_liveResumeBootRaw||cur===JSON.stringify(state);
   }catch(e){ return true; }
 }
@@ -17297,15 +17297,26 @@ function liveResumeGetClient(){
 function liveResumeSyncChanged(rec){
   try{ var cur=liveResumeRead(); if(rec&&cur&&cur.slug===rec.slug&&cur.changed)rec.changed=true; }catch(e){}
 }
+// 引き継いではいけない理由（無ければ ''）。引き継ぎの「始め」と「完了の直前」の両方で、同じ順に確かめる。
+//   viewer = 閲覧専用の画面（スマホ星取表・参加者側）。別の画面の保存を読み込むので、別の大会を前の公開コードへ送ってしまう。
+//   stop-asked = 「停止」が押された（止められなかった場合も含む）。停止の結果の表示は書き換えない。
+//   changed-tournament = 全リセット・復元で大会が入れ替わった（別の画面でされた場合も、端末の控えを読み直して拾う）。
+//   stale-tab = 別の画面があとから保存している（この画面の成績は古い）。
+function liveResumeAdoptBlocked(rec,setStatus,atEnd){
+  if(typeof isScoreboardRoute==='function'&&isScoreboardRoute())return 'viewer';
+  if(atEnd&&rec.stopAsked)return 'stop-asked';
+  liveResumeSyncChanged(rec);
+  if(rec.changed){ setStatus('前の配信が続いています。大会のデータが入れ替わったので、成績は送っていません。「配信を停止」を押してください'); return 'changed-tournament'; }
+  rec.stale=!liveResumeStateIsLatest();
+  if(rec.stale){ setStatus(LIVE_RESUME_STALE_MSG+'。止めるときは「配信を停止」を押してください'); return 'stale-tab'; }
+  return '';
+}
 function liveResumeAdopt(setStatus){
   setStatus=setStatus||function(){};
   var rec=_liveResumePending;
   if(!rec)return Promise.resolve({ok:false,step:'none'});
-  // 閲覧専用の画面（スマホ星取表・参加者側）からは、引き継がない＝成績を送らない。
-  //   閲覧画面は別の画面の保存を読み込むので、全リセット後の別の大会を、前の公開コードへ送ってしまう。
-  if(typeof isScoreboardRoute==='function'&&isScoreboardRoute())return Promise.resolve({ok:false,step:'viewer'});
-  liveResumeSyncChanged(rec);
-  if(rec.changed){ setStatus('前の配信が続いています。大会のデータが入れ替わったので、成績は送っていません。「配信を停止」を押してください'); return Promise.resolve({ok:false,step:'changed-tournament'}); }
+  var why=liveResumeAdoptBlocked(rec,setStatus,false);
+  if(why)return Promise.resolve({ok:false,step:why});
   return liveResumeGetClient().then(function(g){
     if(_liveResumePending!==rec)return {ok:liveIsActive()&&_liveSlug===rec.slug,step:'changed'}; // 待っている間に、別の経路で引き継ぎ・停止された
     if(!g.ok){ setStatus(g.msg); return {ok:false,step:g.step}; }
@@ -17316,15 +17327,9 @@ function liveResumeAdopt(setStatus){
         setStatus('前の配信は、すでに終了しています（QR/URLは無効です）');
         return {ok:false,step:'ended'};
       }
-      if(rec.changed){ setStatus('前の配信が続いています。大会のデータが入れ替わったので、成績は送っていません。「配信を停止」を押してください'); return {ok:false,step:'changed-tournament'}; }
-      // 別の画面（タブ）があとから保存している → この画面の成績は古い。引き継がない（新しい成績を古い成績で上書きしない）。
-      // 確かめているあいだに「停止」が押された（止められなかった場合も含む）→ 引き継がない。成績の送信を再開しない。
-      //   停止の結果の表示は書き換えない。「QRを見せる」を押せば、あらためて引き継ぐ。
-      if(rec.stopAsked)return {ok:false,step:'stop-asked'};
-      if(typeof isScoreboardRoute==='function'&&isScoreboardRoute())return {ok:false,step:'viewer'};
-      liveResumeSyncChanged(rec); // 確かめているあいだに、別の画面で全リセット・復元された
-      rec.stale=!liveResumeStateIsLatest();
-      if(rec.stale){ setStatus(LIVE_RESUME_STALE_MSG+'。止めるときは「配信を停止」を押してください'); return {ok:false,step:'stale-tab'}; }
+      // 確かめているあいだに事情が変わっていないか、もう一度ぜんぶ確かめる。
+      var why2=liveResumeAdoptBlocked(rec,setStatus,true);
+      if(why2)return {ok:false,step:why2};
       _liveClient=g.client;_liveSlug=rec.slug;_liveDisplayMode=rec.mode;_liveResumePending=null;
       liveShowQr(rec.slug);
       liveUpdateBar('開き直したので、配信を引き継ぎました');

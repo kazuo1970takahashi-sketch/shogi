@@ -438,6 +438,31 @@ const wait = (page, ms) => page.waitForTimeout(ms);
   await page.click('#liveBarStopBtn'); await wait(page, 400);
   u = await page.evaluate(UI);
   ok(!u.has && !u.rec, 'T5 止めることはできる');
+  //   引き継ぎの確認が通信中のあいだに、別の画面で全リセットされた（Codex 5巡目）
+  for (const kase of [{ id: 'T6', mark: true, label: '控えに印が付き、大会データが消えた' }, { id: 'T7', mark: false, label: '大会データだけが消えた' }]) {
+    await page.goto(TARGET); await wait(page, 300);
+    await page.evaluate(SETUP);
+    await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'full' })), SLUG);
+    await page.reload(); await wait(page, 500);
+    await page.evaluate(STUB, { session: true, pub: true });
+    v = await page.evaluate(async (a) => {
+      let release; const gate = new Promise((r) => { release = r; });
+      const realFetch = window.fetch;
+      window.fetch = function () { return gate.then(() => realFetch.apply(window, arguments)); };
+      _liveResumePending = null; _liveResumeBootRaw = localStorage.getItem(STORAGE_KEY);
+      const boot = liveResumeBoot(function (m) { applyCloudStatus(document.getElementById('liveStatus'), m); });
+      await new Promise((r) => setTimeout(r, 80));
+      if (a.mark) localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: a.slug, mode: 'full', changed: true }));
+      localStorage.removeItem(STORAGE_KEY);
+      release(); const r = await boot; await new Promise((r2) => setTimeout(r2, 300));
+      return { step: r.step, active: liveIsActive(), has: liveHasSession(), calls: window.__calls.length };
+    }, { mark: kase.mark, slug: SLUG });
+    ok(!v.active && v.has && v.calls === 0 && v.step === (kase.mark ? 'changed-tournament' : 'stale-tab'), kase.id + ' 確認の通信中に別の画面で全リセット（' + kase.label + '）→ 引き継がず、古い成績を送らない（' + v.step + '）');
+    await page.click('#liveBarStopBtn'); await wait(page, 400);
+    const cs = await page.evaluate(() => window.__calls.map((c) => c.name));
+    ok(cs.length === 1 && cs[0] === 'stop_live_session', kase.id + 'b 止めることはできる（送るのは停止だけ）');
+  }
+  await page.evaluate(() => localStorage.removeItem('shogi_live_session_v1'));
   await page.evaluate(() => localStorage.removeItem('shogi_live_session_v1'));
 
   ok(errs.length === 0, 'Z ページのエラーが無い' + (errs.length ? '（' + errs[0] + '）' : ''));
