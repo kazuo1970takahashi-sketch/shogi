@@ -100,7 +100,7 @@ function check(file, style, html) {
     // R2
     const endsSentence = /[。！？!?]$/.test(t) || /[。！？!?][）」]$/.test(t);
     const core = tail(noQuote(t));
-    const looksSentence = POLITE_END.test(core) || (style === 'plain' && PLAIN_END.test(core));
+    const looksSentence = POLITE_END.test(core) || ((style === 'plain' || inCheckList(seg)) && PLAIN_END.test(core));   // チェックリストの「〜した」も文（「。」は要る）
     if (!endsSentence && (looksSentence || (/。/.test(t) && !/[:：]$/.test(t)))) bad.push('R2 最後に「。」が無い: …' + t.slice(-30));
     // R3
     if (inCheckList(seg)) return;   // 自分で「〜した」とチェックする文（練習の合格チェックリスト）は別
@@ -159,6 +159,12 @@ ok(!/ブラウザが落ちた・誤ってリセットした/.test(PR) && /ブラ
 ok([FT, PR, SP].every((d) => /ファイルに保存/.test(d)), 'D6 ホーム画面のアプリでは共有画面で「ファイルに保存」を選ぶ、と3本に書いてある');
 ok(/部分開始のときは、続けて<span class="btn">未手合いをまとめて1局目作成<\/span>を押して対局を作る/.test(SP), 'D7 スマホ版: 部分開始のあとに対局を作る操作が書いてある');
 ok(/全員が1回ずつもらうまで、同じ人が2回目の抜け番になることはありません。/.test(IDX0), 'D4 運営サイト: 抜け番の説明に「全員が1回ずつもらうまで」の断りがある');
+
+// Codex 3巡目
+ok(check('x', 'polite', '<body><ul class="check-list"><li>名前を直した</li></ul></body>').some((b) => /^R2/.test(b)), 'Z13 チェックリストの「〜した」の「。」抜けを見つける');
+ok(check('x', 'polite', '<body><ul class="check-list"><li>名前を直した。</li></ul></body>').length === 0, 'Z13b チェックリストの「〜した。」は挙げない');
+ok(/「このクラスを部分開始」を押し、続けて「未手合いをまとめて1局目作成」を押して対局を作ります/.test(IDX0), 'D8 運営サイト: 部分開始のあとに対局を作る操作が書いてある');
+ok(/運営サイトの「大会運営アプリを開く」を押します。/.test(FT) && FT.indexOf('「大会運営アプリを開く」を押します') < FT.indexOf('5つのタブが並んでいます') && IDX0.indexOf('>大会運営アプリを開く</a>') >= 0, 'D9 はじめての運営マニュアル: アドレスを開く →「大会運営アプリを開く」→ タブ、の順（ボタン名は運営サイトの実物と同じ）');
 
 // ---- 運営サイトからマニュアルへの入口（作者裁定 2026-12-17: 「はじめに読む」は はじめての運営マニュアル）
 const IDX = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
