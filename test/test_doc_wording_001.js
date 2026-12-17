@@ -44,13 +44,13 @@ const BANNED = [
 const BLOCK = 'li|p|figcaption|td|th|div|h1|h2|h3|h4|h5|h6|ul|ol|table|tbody|thead|tr|figure|summary|details|button|title|a class="app-link"|a class="onboard-link"';
 // 見出し・ボタン・部品の名前など、文として扱わないもの
 const NOT_PROSE_TAG = /^(h[1-6]|th|summary|button|title|a)$/;
-const NOT_PROSE_CLASS = /(^|\s)(step-title|step-num|section-header|badge|app-link|onboard-link|url|url-box|box|chap-no|flow|toc|footer|header)(\s|$)/;
+const NOT_PROSE_CLASS = /(^|\s)(step-title|step-num|section-header|badge|app-link|onboard-link|url|url-box|chap-no|flow|toc)(\s|$)/;
 
 function segments(html) {
   let s = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/src="data:[^"]*"/g, 'src=""');
   const body = s.indexOf('<body'); if (body >= 0) s = s.slice(body);
   const out = []; const stack = [];
-  const re = new RegExp('<(/?)(' + 'li|p|figcaption|td|th|div|h[1-6]|ul|ol|table|tbody|thead|tr|figure|summary|details|button|title|a' + ')((?:\\s[^>]*)?)>|<br\\s*/?>', 'g');
+  const re = new RegExp('<(/?)(' + 'li|p|figcaption|td|th|div|h[1-6]|ul|ol|table|tbody|thead|tr|figure|summary|details|button|title|a' + ')((?:\\s[^>]*)?)>', 'g');
   let last = 0, m;
   const flush = (end) => {
     let t = s.slice(last, end).replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
@@ -66,7 +66,6 @@ function segments(html) {
       if (m[1] && !(stack.length && stack[stack.length - 1].tag === 'a')) continue;
     }
     flush(m.index); last = re.lastIndex;
-    if (!m[2]) continue;   // <br>
     if (m[1]) { for (let i = stack.length - 1; i >= 0; i--) { if (stack[i].tag === m[2]) { stack.length = i; break; } } }
     else { const e = { tag: m[2], cls: ((m[3] || '').match(/class="([^"]*)"/) || [])[1] || '' }; if (m[2] === 'tr') e.cells = 0; if (m[2] === 'td') { for (let i = stack.length - 1; i >= 0; i--) { if (stack[i].tag === 'tr') { e.col = stack[i].cells++; break; } } } stack.push(e); }
   }
@@ -92,7 +91,7 @@ function check(file, style, html) {
   segments(html).forEach((seg) => {
     const t = seg.text;
     BANNED.forEach((b) => { if (b[0].test(t)) bad.push('R1 ' + b[1] + ': ' + t.slice(0, 40)); });
-    if (/[4４四]回戦/.test(t) && !/初め|3〜7|4回戦まで待/.test(t)) bad.push('R4 「4回戦」の決め打ち: ' + t.slice(0, 40));
+    if (/[4４四]回戦/.test(t) && !/初め|初期|既定|3〜7|4回戦まで待/.test(t)) bad.push('R4 「4回戦」の決め打ち: ' + t.slice(0, 40));
     if (!isProse(seg)) return;
     // R2
     const endsSentence = /[。！？!?]$/.test(t) || /[。！？!?][）」]$/.test(t);
@@ -103,7 +102,7 @@ function check(file, style, html) {
     if (inCheckList(seg)) return;   // 自分で「〜した」とチェックする文（練習の合格チェックリスト）は別
     noQuote(t).split(/[。！？!?]/).forEach((sen) => {
       const c = tail(sen.replace(/（[^（）]*$/, '').trim()); if (!c) return;
-      if (style === 'polite' && PLAIN_END.test(c)) bad.push('R3 です・ます の文書に言い切り: …' + c.slice(-22));
+      if (style === 'polite' && PLAIN_END.test(c) && !POLITE_END.test(c)) bad.push('R3 です・ます の文書に言い切り: …' + c.slice(-22));
       if (style === 'plain' && POLITE_END.test(c)) bad.push('R3 言い切りの文書に です・ます: …' + c.slice(-22));
     });
   });
@@ -131,6 +130,23 @@ ok(check('x', 'plain', wrap('<ul><li>名前をタップする。会費区分も�
 ok(check('x', 'polite', wrap('<div class="step-title">4回戦終了・表彰</div>')).some((b) => /^R[14]/.test(b)), 'Z5 4 回戦を前提にした見出しを見つける');
 ok(check('x', 'polite', wrap('<div class="footer">運営ツール — docs/manual_print.html</div>')).some((b) => /^R1/.test(b)), 'Z6 ファイルの置き場所を見つける');
 ok(check('x', 'polite', wrap('<ul><li>勝った人のボタンを押します。</li><li>「確定すると不戦勝（1勝）になります」の案内を見てください。</li></ul><h3>順位の決まりかた</h3><table><tr><th>種類</th><td>💾 自動保存</td></tr></table>')).length === 0, 'Z7 決まりどおりの文・見出し・表の見出しは挙げない');
+
+// Codex 1巡目（PR #1019）で見つかった検査の穴
+ok(check('x', 'polite', wrap('<div class="box"><p>名前を入力する</p></div>')).some((b) => /^R[23]/.test(b)), 'Z8 枠（box）やフッターの中の文も見る');
+ok(check('x', 'polite', '<body><div class="footer">画面写真は版 165 のものです。登場する氏名はすべて架空です</div></body>').some((b) => /^R2/.test(b)), 'Z8b フッターの中の文の「。」抜けも見つける');
+ok(check('x', 'polite', wrap('<p>ボタンを押します<br>（任意）。</p>')).length === 0, 'Z9 文の途中の改行（br）で文を切らない');
+ok(check('x', 'polite', wrap('<p>初期設定は4回戦です。</p><p>既定は4回戦です。</p>')).length === 0, 'Z10 初めの値だと断った「4回戦」は挙げない');
+ok(check('x', 'polite', wrap('<p>4回戦が終わったら表彰します。</p>')).some((b) => /^R4/.test(b)), 'Z10b 断りの無い「4回戦」は挙げる');
+ok(check('x', 'polite', wrap('<p>バックアップを保存しました。</p><p>昨日は大会でした。</p>')).length === 0, 'Z11 「〜しました」「〜でした」を言い切りと取り違えない');
+ok(check('x', 'plain', wrap('<p>バックアップを保存しました。</p>')).some((b) => /^R3/.test(b)), 'Z11b 言い切りの文書の「〜しました」は挙げる');
+
+// ---- Codex 1巡目（PR #1019）で見つかった、事実と違う説明の再発止め
+const FT = fs.readFileSync(path.join(root, 'docs/manual_first_time.html'), 'utf8');
+const IDX0 = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+ok(Object.keys(DOCS).every((f) => fs.readFileSync(path.join(root, f), 'utf8').indexOf('対局に登録されていません') < 0), 'D1 いまのアプリに無い表示（「…対局に登録されていません」）を案内していない');
+ok(/押してはいけないボタンは3つだけ/.test(FT) && (FT.match(/📡 ライブ配信を開始/g) || []).length >= 2 && !/の2つだけです|この2つ以外/.test(FT), 'D2 練習中に押さないボタンに「📡 ライブ配信を開始」も入っている（注意書きとおさらいの両方）');
+ok(/最後の回戦も、勝敗を入力して「○回戦 確定して次へ」を押します。/.test(IDX0) && !/最後の勝敗をアプリに入力すると、「最終結果」タブに順位がすぐ表示/.test(IDX0), 'D3 運営サイト: 最後の回戦も確定してから順位を見る、と書いてある');
+ok(/全員が1回ずつもらうまで、同じ人が2回目の抜け番になることはありません。/.test(IDX0), 'D4 運営サイト: 抜け番の説明に「全員が1回ずつもらうまで」の断りがある');
 
 // ---- 運営サイトからマニュアルへの入口（作者裁定 2026-12-17: 「はじめに読む」は はじめての運営マニュアル）
 const IDX = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
