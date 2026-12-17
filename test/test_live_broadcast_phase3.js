@@ -156,10 +156,10 @@ function makeSrc(){
   ok(/id="liveToggleBtn"/.test(RAW),'H1 配信トグル（liveToggleBtn）が静的 HTML にある');
   ok(/id="liveDisplayMode"/.test(RAW),'H2 表示名セレクト（liveDisplayMode）がある');
   ok(/id="liveDisplayMode"[^>]*max-width:100%;min-width:0/.test(RAW),'H2b 表示名セレクトに max-width:100%;min-width:0 がある（SB-LIVE-SELECT-WIDTH-001: 最長 option の intrinsic 幅457pxが <478px 画面でページ横スクロールを起こすのを防ぐ）');
-  ok(/value="given\+no" selected/.test(RAW),'H3 表示名の既定選択は「姓＋番号のみ」（氏名公開を既定にしない・受入 #17）');
+  ok(/value="no" selected/.test(RAW)&&!/value="given\+no" selected/.test(RAW)&&!/value="full" selected/.test(RAW),'H3 表示名の既定選択は「番号のみ」（LIVE-NUMBER-ONLY-001・名前を出すのは了解を得たときだけ）');
   ok(/id="live-bar"/.test(RAW)&&/id="liveBarStopBtn"/.test(RAW),'H4 📡 配信中バー＋停止ボタンがある（J1）');
   ok(/id="liveQrBox"/.test(RAW)&&/id="liveCopyUrlBtn"/.test(RAW),'H5 QR 掲示ボックス＋URLコピーがある（J2）');
-  ok(/氏名・成績をインターネット公開する/.test(RAW),'H6 掲示物への公開告知の案内文言がある（受入 #17）');
+  ok(/id="liveQrNotice"/.test(RAW)&&/function liveNoticeText\(/.test(RAW),'H6 掲示するお知らせの文をアプリが持っている（LIVE-NUMBER-ONLY-001・旧: 掲示物への告知の案内文言）');
   ok(/config\.public\.js/.test(RAW),'H7 公開 config（app/config.public.js）を読む経路がある（P1-c）');
   ok(/qrcode-generator@1\.5\.0\/qrcode\.js'[\s\S]{0,200}integrity='sha384-/.test(RAW),'H8 QR ライブラリは SRI 付きで遅延ロード');
   const saveBody=RAW.match(/function save\(\)\{[\s\S]{0,1500}/);
