@@ -921,8 +921,8 @@ body.live-qr-open{overflow:hidden}
         <div id="liveQr" style="margin:0 auto"></div>
         <div id="liveUrlText" style="font-size:15px;word-break:break-all;margin-top:6px;color:#333"></div>
         <button type="button" id="liveCopyUrlBtn" class="btn-sm" style="margin-top:6px;border:1px solid #2b6cb0;color:#2b6cb0;background:#fff">URLをコピー</button>
-        <div id="liveQrNotice" style="font-size:15px;color:#1F3864;margin-top:8px;text-align:left;border:1px solid #c7d7ea;border-radius:6px;padding:8px 10px;background:#f4f8fd"></div>
-        <button type="button" id="liveQrPrintBtn" class="btn-sm" style="margin-top:6px;min-height:44px;border:1px solid #2b6cb0;color:#2b6cb0;background:#fff">🖨 掲示用の紙を印刷</button>
+        <div id="liveQrNotice" style="font-size:15px;color:#444;margin-top:8px;text-align:left;border:1px solid #ccc;border-radius:6px;padding:8px 10px;background:#eef2f7"></div>
+        <button type="button" id="liveQrPrintBtn" class="btn-sm" style="margin-top:6px;min-height:44px">🖨 掲示用の紙を印刷</button>
         <div style="font-size:15px;color:#777;margin-top:6px">「🖨 掲示用の紙を印刷」で、QRと上のお知らせの文を1枚に印刷できます。会場に掲示してください。受付タブレット（キオスク）はURL末尾に <code>&amp;kiosk=1</code> を付けて開きます（無操作60秒で星取表へ自動リセット）。</div>
       </details>
     </div>
@@ -17242,7 +17242,7 @@ function buildLiveNoticeSheetHtml(title,mode,qrSvg,url){
     +'.url{font-size:15px;color:#555;word-break:break-all;margin-top:10px}@media print{body{padding:0}}</style></head><body>'
     +'<h1>'+escapeHtml(title||'将棋大会')+'</h1>'
     +'<div class="sub">順位・星取・手合せを、スマホで見られます</div>'
-    +'<div class="qr">'+(qrSvg||'')+'</div>'
+    +(qrSvg?('<div class="qr">'+qrSvg+'</div>'):'<div class="notice">QRコードを作れませんでした。下のアドレスを、スマホのブラウザに入力して開いてください。</div>')
     +'<div class="notice">'+escapeHtml(liveNoticeText(mode))+'</div>'
     +'<div class="url">'+escapeHtml(url||'')+'</div>'
     +'<script>window.addEventListener("load",function(){try{window.focus();}catch(e){}setTimeout(function(){window.print();},300);});window.onafterprint=function(){window.close();};<\/script></body></html>';
@@ -17252,6 +17252,14 @@ function livePrintNoticeSheet(){
   if(!liveIsActive()){ applyCloudStatus(st,'配信を開始してから印刷してください'); return false; }
   var qrEl=document.getElementById('liveQr');
   var svg=(qrEl&&qrEl.querySelector&&qrEl.querySelector('svg'))?qrEl.innerHTML:'';
+  // QR がまだ出来ていないときは、QR の無い紙を黙って印刷しない（Codex #1020）。
+  //   準備中（欄が空）＝待ってもらう。作れなかった（欄に断り書き）＝アドレスだけの紙になることを伝えてから開く。
+  var qrFailed=false;
+  if(!svg){
+    var qrText=qrEl?String(qrEl.textContent||'').replace(/\s+/g,''):'';
+    if(!qrText){ applyCloudStatus(st,'QRを準備しています。数秒待ってから、もう一度「掲示用の紙を印刷」を押してください'); return false; }
+    qrFailed=true;
+  }
   var title='';
   try{ title=(typeof normalizeReportTitle==='function')?normalizeReportTitle(state.report&&state.report.title):''; }catch(e){ title=''; }
   var html=buildLiveNoticeSheetHtml(title,_liveDisplayMode,svg,liveViewerUrl(_liveSlug));
@@ -17261,6 +17269,7 @@ function livePrintNoticeSheet(){
   if(!win){URL.revokeObjectURL(url);applyCloudStatus(st,'印刷用の画面を開けませんでした（ブラウザの設定でポップアップを許可してください）');return false;}
   win.focus();
   setTimeout(function(){URL.revokeObjectURL(url);},60000);
+  if(qrFailed)applyCloudStatus(st,'⚠ QRを作れなかったので、アドレスだけの紙を開きました。ネットにつながっているときに、配信欄を開き直してから、もう一度お試しください');
   return true;
 }
 function liveHideQr(){
@@ -17930,11 +17939,15 @@ function renderScoreboard(){
   }
   // SCOREBOARD-MY-VIEW-001 bind: 検索入力は候補リストのみ差し替え（全再描画しない＝入力フォーカス維持）。
   var sIn=view.querySelector?view.querySelector('#sb-search-input'):null;
+  // LIVE-NUMBER-ONLY-001（Codex #1020）: 検索の候補は、この画面を描いたときと同じデータから作る。
+  //   入力のたびに呼ばれる処理は描画の外で走るので、そのままだと参加者側の画面（?live=）でも「この端末の大会データ」を見てしまう
+  //   （参加者の端末では候補が出ない／運営の端末では、番号のみの配信でも手元の氏名が候補に出る）。
+  var sbRenderState=state;
   if(sIn){
     sIn.addEventListener('input',function(){
       _sbSearch=this.value||'';
       var box=view.querySelector('#sb-fres');
-      if(box){box.innerHTML=buildScoreboardFinderResultsHtml(activeClasses);sbBindFinderPicks(box);}
+      if(box){box.innerHTML=withSourceState(sbRenderState,function(){return buildScoreboardFinderResultsHtml(activeClasses);});sbBindFinderPicks(box);}
     });
   }
   sbBindFinderPicks(view);
@@ -18833,7 +18846,8 @@ var RELEASE_NOTES=[
     '運営サイトの説明を、いまのアプリに合わせました（人数が奇数のときは不戦勝になること、回戦数は4回戦に限らないこと など）。',
     '運営サイトの「はじめに読む」から、「はじめての運営マニュアル」が開くようにしました。',
     'ライブ配信の表示名に「番号のみ」を足し、これを初めの設定にしました。お名前は配信されません。配信を始めたら「🖨 掲示用の紙を印刷」で、QRとお知らせの文が入った紙を印刷できます。',
-    '利用規約と「個人情報の取り扱い」のライブ配信の定めを改めました（番号のみなら掲示で知らせる。お名前を出すときは了解を得る）。'
+    '利用規約と「個人情報の取り扱い」のライブ配信の定めを改めました（番号のみなら掲示で知らせる。お名前を出すときは了解を得る）。',
+    'ライブ配信を見ている参加者の画面で、番号・名前で探す欄に入力しても候補が出なかったのを直しました。'
   ]},
   { v:164, date:'2026-12-17', items:[
     '画面のいちばん下に、いま使っている版の番号を表示するようにしました。',

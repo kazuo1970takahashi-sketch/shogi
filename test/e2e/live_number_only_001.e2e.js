@@ -79,6 +79,21 @@ const SETUP = () => {
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   ok(over <= 0, 'D3 スマホ幅でページが横にはみ出さない（' + over + 'px）');
   await page.evaluate(() => { window.__opened = null; const o = window.open; window.open = function (u) { window.__opened = u; return { focus: function () {} }; }; });
+  //   QR の欄が落ち着くのを待つ（QR の部品の読み込みは非同期。読み込みの成否が、このあと欄を書き換える操作と前後しないようにする）
+  await page.waitForFunction(() => { const q = document.getElementById('liveQr'); return !!q && (q.querySelector('svg') || (q.textContent || '').trim() !== ''); }, null, { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(200);
+  //   QR がまだ出来ていない（欄が空）→ 紙を開かず、待つよう出す
+  await page.evaluate(() => { document.getElementById('liveQr').innerHTML = ''; });
+  await page.click('#liveQrPrintBtn');
+  const waitQ = await page.evaluate(() => ({ opened: window.__opened, st: document.getElementById('liveStatus').textContent }));
+  ok(waitQ.opened === null && /QRを準備しています。数秒待ってから/.test(waitQ.st), 'D3b QR の準備中は、QR の無い紙を開かず、待つよう出す');
+  //   QR を作れなかった（欄に断り書き）→ アドレスだけの紙になると伝えてから開く
+  await page.evaluate(() => { document.getElementById('liveQr').textContent = '（QRを生成できませんでした。上のURLを掲示してください）'; });
+  await page.click('#liveQrPrintBtn');
+  const failQ = await page.evaluate(async () => { const st = document.getElementById('liveStatus').textContent; const t = window.__opened ? await (await fetch(window.__opened)).text() : ''; window.__opened = null; return { st, t }; });
+  ok(/QRコードを作れませんでした。下のアドレスを/.test(failQ.t) && /live=live-demoDEMOdemo0123456789abcdef01/.test(failQ.t) && /アドレスだけの紙を開きました/.test(failQ.st), 'D3c QR を作れなかったときは、アドレスだけの紙になり、そのことを紙と画面の両方に出す');
+  const look = await page.evaluate(() => { const n = getComputedStyle(document.getElementById('liveQrNotice')), b = document.getElementById('liveQrPrintBtn'); return { nbg: n.backgroundColor, nbd: n.borderTopColor, ncol: n.color, bstyle: b.getAttribute('style') || '' }; });
+  ok(look.nbg === 'rgb(238, 242, 247)' && look.nbd === 'rgb(204, 204, 204)' && look.ncol === 'rgb(68, 68, 68)' && !/color|background|border/.test(look.bstyle), 'D3d お知らせの枠は規約の info の色（#eef2f7 / #ccc / #444）。印刷ボタンに色の直書きが無い');
   await page.evaluate(() => { document.getElementById('liveQr').innerHTML = '<svg id="fakeqr" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>'; });
   await page.click('#liveQrPrintBtn');
   const sheet = await page.evaluate(async () => { if (!window.__opened) return ''; const r = await fetch(window.__opened); return await r.text(); });
@@ -88,14 +103,39 @@ const SETUP = () => {
   const stoppedMsg = await page.evaluate(() => { window.__opened = null; livePrintNoticeSheet(); return { opened: window.__opened, st: document.getElementById('liveStatus').textContent }; });
   ok(stoppedMsg.opened === null && /配信を開始してから印刷してください/.test(stoppedMsg.st), 'D6 配信していないときは紙を開かず、理由を出す');
 
-  console.log('【5. 参加者側の見え方】');
-  const view = await page.evaluate(() => {
-    const snap = buildPublicLiveSnapshot(state, { display_mode: 'no' });
-    const ns = normalizeState(snap.state); Object.keys(ns).forEach((k) => { state[k] = ns[k]; });
-    location.hash = '#scoreboard';
-    return new Promise((r) => setTimeout(() => { const v = document.getElementById('scoreboard-view'); r(v ? v.textContent : ''); }, 500));
-  });
-  ok(/1番/.test(view) && /4番/.test(view) && !/架空|太郎|試験|見本|仮名/.test(view), 'E1 星取表は「N番」で出て、名前は出ない');
+  console.log('【5. 参加者側の見え方（実際の ?live= の画面・番号で探す）】');
+  //   配信の中身（番号のみ）を、実際に配信で使う受け口（sbSetLiveEnvelope）へ渡す。運営の画面のデータを書き換えて代用しない。
+  const SLUG5 = 'live-demoDEMOdemo0123456789abcdef01';
+  const payload = await page.evaluate(() => { save(); return buildPublicLiveSnapshot(state, { display_mode: 'no' }); });
+  const liveView = async (label, c) => {
+    const pg = await c.newPage(); const e2 = []; pg.on('pageerror', (e) => e2.push(String(e)));
+    await pg.goto(TARGET + '?live=' + SLUG5 + '#scoreboard'); await pg.waitForTimeout(400);
+    const localNames = await pg.evaluate(() => JSON.stringify(state.players || {}));
+    await pg.evaluate((a) => { sbSetLiveEnvelope({ slug: a.slug, version: 1, updated_at: new Date().toISOString(), payload: a.payload }); renderScoreboard(); }, { slug: SLUG5, payload });
+    await pg.waitForTimeout(300);
+    const body = await pg.evaluate(() => document.getElementById('scoreboard-view').innerText);
+    await pg.fill('#sb-search-input', '1'); await pg.waitForTimeout(200);
+    const cand = await pg.evaluate(() => { const b = document.getElementById('sb-fres'); return { text: b.innerText, n: b.querySelectorAll('[data-sbpick]').length }; });
+    const pick = await pg.$('#sb-fres [data-sbpick]'); if (pick) await pick.click(); await pg.waitForTimeout(250);
+    const focused = await pg.evaluate(() => document.getElementById('scoreboard-view').innerText);
+    await pg.close();
+    return { label, localHasNames: /架空/.test(localNames), body, cand, focused, errs: e2 };
+  };
+  // (a) 運営のデータが残っている端末（この検査のブラウザ。save() 済み）
+  const a = await liveView('運営のデータあり', ctx);
+  ok(a.localHasNames, 'E0 前提: この端末には運営のデータ（氏名）が残っている');
+  ok(/1番/.test(a.body) && /4番/.test(a.body) && !/架空|太郎|試験|見本|仮名/.test(a.body), 'E1 [運営のデータあり] 星取表は「N番」で出て、名前は出ない');
+  ok(a.cand.n >= 1 && /1番/.test(a.cand.text) && !/架空|太郎|試験|見本|仮名/.test(a.cand.text), 'E2 [運営のデータあり] 番号で探した候補にも、手元の氏名は出ない（候補 ' + a.cand.n + ' 件）');
+  ok(/1番/.test(a.focused) && !/架空|太郎|試験|見本|仮名/.test(a.focused), 'E3 [運営のデータあり] 候補を選んだあとの画面にも、名前は出ない');
+  // (b) 参加者の端末（何も入っていないブラウザ）
+  const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const b2 = await liveView('空の端末', ctx2);
+  ok(!b2.localHasNames, 'E4 前提: 参加者の端末には運営のデータが無い');
+  ok(/1番/.test(b2.body) && /4番/.test(b2.body), 'E5 [参加者の端末] 星取表が「N番」で出る');
+  ok(b2.cand.n >= 1 && /1番/.test(b2.cand.text), 'E6 [参加者の端末] 番号で探すと候補が出る（以前は、参加者の端末では候補が出なかった。候補 ' + b2.cand.n + ' 件）');
+  ok(/1番/.test(b2.focused), 'E7 [参加者の端末] 候補を選ぶと、その人の成績が出る');
+  ok(a.errs.length === 0 && b2.errs.length === 0, 'E8 参加者側の画面でページのエラーが無い');
+  await ctx2.close();
 
   ok(errs.length === 0, 'Z ページのエラーが無い' + (errs.length ? '（' + errs[0] + '）' : ''));
   await browser.close();
