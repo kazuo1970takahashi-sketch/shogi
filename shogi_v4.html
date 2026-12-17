@@ -16544,6 +16544,7 @@ function bindReportEvents(){
     // LIVE-RESUME-001: 開き直したあとで、まだ引き継げていないときは、先に接続する。できなければ理由をバーに出す（黙って何もしない、を避ける）。
     if(!liveIsActive()&&_liveResumePending){
       var lastQ='';
+      _liveResumePending.stopAsked=false; // 自分で「QRを見せる」を押した＝配信を続ける意思。止めようとした印を外す。
       liveResumeAdopt(function(msg){ lastQ=String(msg==null?'':msg); applyCloudStatus(document.getElementById('liveStatus'),msg); }).then(function(r){
         liveRefreshToggleUI();
         if(r&&r.ok){liveShowQrFullscreen();return;}
@@ -17309,6 +17310,9 @@ function liveResumeAdopt(setStatus){
       }
       if(rec.changed){ setStatus('前の配信が続いています。大会のデータが入れ替わったので、成績は送っていません。「配信を停止」を押してください'); return {ok:false,step:'changed-tournament'}; }
       // 別の画面（タブ）があとから保存している → この画面の成績は古い。引き継がない（新しい成績を古い成績で上書きしない）。
+      // 確かめているあいだに「停止」が押された（止められなかった場合も含む）→ 引き継がない。成績の送信を再開しない。
+      //   停止の結果の表示は書き換えない。「QRを見せる」を押せば、あらためて引き継ぐ。
+      if(rec.stopAsked)return {ok:false,step:'stop-asked'};
       rec.stale=!liveResumeStateIsLatest();
       if(rec.stale){ setStatus(LIVE_RESUME_STALE_MSG+'。止めるときは「配信を停止」を押してください'); return {ok:false,step:'stale-tab'}; }
       _liveClient=g.client;_liveSlug=rec.slug;_liveDisplayMode=rec.mode;_liveResumePending=null;

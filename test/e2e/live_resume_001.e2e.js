@@ -205,7 +205,7 @@ const wait = (page, ms) => page.waitForTimeout(ms);
   const afterRace = await page.evaluate(async () => { const n = window.__calls.length; liveSchedulePublish(); await new Promise((r) => setTimeout(r, 2600)); return window.__calls.length - n; });
   ok(afterRace === 0, 'M3 止めたあとは、成績を入力しても何も送られない');
 
-  //   逆の順: 「停止」が接続を待っているあいだに、起動時の引き継ぎが先に済む
+  //   逆の順: 「停止」が接続を待っているあいだに、「QRを見せる」を押して引き継ぎが先に済む
   await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'no' })), SLUG);
   await page.reload(); await wait(page, 500);
   await page.evaluate(STUB, { session: true, pub: true });
@@ -219,6 +219,7 @@ const wait = (page, ms) => page.waitForTimeout(ms);
     const realDeps = loadCloudDeps;
     loadCloudDeps = function () { return new Promise((r) => setTimeout(r, 250)).then(() => realDeps()); }; // 停止の接続を遅らせる
     const stopP = liveStopBroadcastUI(function (m) { applyCloudStatus(document.getElementById('liveStatus'), m); });
+    _liveResumePending.stopAsked = false; liveResumeAdopt(function(){});   // 「QRを見せる」を押したのと同じ
     release();                                              // そのあいだに引き継ぎが済む
     await boot; await new Promise((r) => setTimeout(r, 60));
     const adoptedMid = liveIsActive();
@@ -226,7 +227,7 @@ const wait = (page, ms) => page.waitForTimeout(ms);
     liveRefreshToggleUI();
     return { adoptedMid: adoptedMid, stops: window.__calls.filter((c) => c.name === 'stop_live_session').length, has: liveHasSession(), rec: localStorage.getItem('shogi_live_session_v1') };
   });
-  ok(race2.adoptedMid, 'M4 前提: 「停止」が接続を待っているあいだに、引き継ぎが先に済んだ');
+  ok(race2.adoptedMid, 'M4 前提: 「停止」が接続を待っているあいだに、「QRを見せる」で引き継ぎが先に済んだ');
   ok(race2.stops >= 1 && !race2.has && !race2.rec, 'M5 その場合も「停止」は取り落とされず、配信が止まる（' + race2.stops + ' 回）');
 
   console.log('【13. 大会が入れ替わったあとは、前の公開コードへ成績を送らない（Codex #1021）】');
@@ -327,6 +328,34 @@ const wait = (page, ms) => page.waitForTimeout(ms);
   await page.click('#liveBarStopBtn'); await wait(page, 400);
   u = await page.evaluate(UI);
   ok(!u.has && !u.rec, 'R5 false でも、配信がすでに終わっていると確かめられたら片付ける');
+
+  //   起動時の確認が長引いているあいだに「停止」を押し、その停止が失敗 → あとから確認が済んでも、送信を再開しない（Codex 3巡目）
+  await page.evaluate((s) => localStorage.setItem('shogi_live_session_v1', JSON.stringify({ slug: s, mode: 'no' })), SLUG);
+  await page.reload(); await wait(page, 500);
+  await page.evaluate(STUB, { session: true, pub: true, stopError: true });
+  const late = await page.evaluate(async () => {
+    let release; const gate = new Promise((r) => { release = r; });
+    const realFetch = window.fetch;
+    window.fetch = function () { return gate.then(() => realFetch.apply(window, arguments)); };
+    _liveResumePending = null; _liveResumeBootRaw = localStorage.getItem(STORAGE_KEY);
+    const boot = liveResumeBoot(function (m) { applyCloudStatus(document.getElementById('liveStatus'), m); });
+    await new Promise((r) => setTimeout(r, 80));
+    const rs = await liveStopBroadcastUI(function (m) { applyCloudStatus(document.getElementById('liveStatus'), m); });
+    await new Promise((r) => setTimeout(r, 80));
+    release(); await boot; await new Promise((r) => setTimeout(r, 400));
+    liveRefreshToggleUI();
+    return { stopOk: rs && rs.ok, active: liveIsActive(), has: liveHasSession(), pubs: window.__calls.filter((c) => c.name === 'publish_live_snapshot').length, status: document.getElementById('liveStatus').textContent };
+  });
+  ok(late.stopOk === false && late.has && !late.active && late.pubs === 0, 'R6 停止が失敗したあとで起動時の確認が済んでも、引き継がず、成績を送らない（送信 ' + late.pubs + ' 回）');
+  ok(/配信を停止できませんでした/.test(late.status), 'R7 停止できなかった案内が、引き継ぎの表示に書き換えられない');
+  await page.evaluate(() => { window.__opts.stopError = false; });
+  await page.click('#liveBarQrBtn'); await wait(page, 500);
+  u = await page.evaluate(UI);
+  ok(u.active, 'R8 自分で「QRを見せる」を押せば、あらためて引き継ぐ');
+  await page.evaluate(() => { const o = document.getElementById('live-qr-overlay'); if (o) { const b = o.querySelector('button'); if (b) b.click(); } });
+  await page.evaluate(async () => { await liveStopBroadcastUI(function(){}); liveRefreshToggleUI(); });
+  u = await page.evaluate(UI);
+  ok(!u.has && !u.rec, 'R9 そのあと、ふつうに止められる');
 
   console.log('【17. 別の画面（タブ）の新しい成績を、古い成績で上書きしない（Codex #1021 2巡目）】');
   await page.evaluate(SETUP);
