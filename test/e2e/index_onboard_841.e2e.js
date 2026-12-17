@@ -30,7 +30,7 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL: ' + m); } };
 
 // 本 PR 以前から存在する不適合（dev 58df479 の index.html:73 と同一）。別 issue 候補として記録済み。
-const PREEXISTING_SMALL_TAPS = ['印刷用マニュアルはこちら'];
+const PREEXISTING_SMALL_TAPS = [];   // 「印刷用マニュアルはこちら」は DOC-WORDING-001 で 44px にしたので、例外は無くなった
 
 function relLum(rgb) {
   const c = rgb.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });

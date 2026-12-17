@@ -132,5 +132,13 @@ ok(check('x', 'polite', wrap('<div class="step-title">4回戦終了・表彰</di
 ok(check('x', 'polite', wrap('<div class="footer">運営ツール — docs/manual_print.html</div>')).some((b) => /^R1/.test(b)), 'Z6 ファイルの置き場所を見つける');
 ok(check('x', 'polite', wrap('<ul><li>勝った人のボタンを押します。</li><li>「確定すると不戦勝（1勝）になります」の案内を見てください。</li></ul><h3>順位の決まりかた</h3><table><tr><th>種類</th><td>💾 自動保存</td></tr></table>')).length === 0, 'Z7 決まりどおりの文・見出し・表の見出しは挙げない');
 
+// ---- 運営サイトからマニュアルへの入口（作者裁定 2026-12-17: 「はじめに読む」は はじめての運営マニュアル）
+const IDX = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const first = /<a [^>]*href="([^"]+)"[^>]*>[^<]*はじめに読む[^<]*<\/a>/.exec(IDX);
+ok(first && first[1] === 'docs/manual_first_time.html', 'L1 運営サイトの「はじめに読む」は、はじめての運営マニュアルを開く' + (first ? '（いま: ' + first[1] + '）' : '（リンクが無い）'));
+['docs/manual_first_time.html', 'docs/manual_sp.html', 'docs/manual_print.html', 'docs/install_guide.html'].forEach((f) => {
+  ok(IDX.indexOf('href="' + f + '"') >= 0 && fs.existsSync(path.join(root, f)), 'L2 運営サイトから ' + f + ' へ行ける');
+});
+
 console.log('  DOC-WORDING-001: PASS ' + pass + '件 / FAIL ' + fail + '件');
 process.exit(fail ? 1 : 0);
