@@ -8,7 +8,7 @@
 //     きっかけ trigger  = 開き直し／「QRを見せる」／ネットが戻る／成績を入力／その 4 つが同時
 //     待たせる場所 gate = 接続づくり／公開中かの確認
 //     途中の出来事 mid  = なし／停止／停止が失敗／別の画面が保存／別の画面が全リセット（印あり・印なし）／別の画面が同じ内容を復元（印だけ）／この画面で復元／閲覧専用の画面へ移る／別の画面が止めて新しい配信を開始
-//     最後の操作 fin    = なし／停止
+//     最後の操作 fin    = なし／停止／停止が失敗（配信中に押して通信エラー、を含む）
 //
 //   約束:
 //     P1 送ってはいけないとき（閲覧専用・大会が入れ替わった・別の画面のほうが新しい・停止を押した・配信が終わっている）は、成績を 1 回も送らない。
@@ -18,7 +18,8 @@
 //     P5 止める相手は、いつも控えの公開コード。新しい配信を勝手に始めない。
 //     P6 別の画面が始めた別の配信の控えは、消さない。
 //     P7 表示名は、控えより名前を出す側に変わらない。ページのエラーが無い。
-//     P8 バーの文言（送信が止まっている／いない）が、実際の状態と食い違わない。配信が続いているあいだはバーが出ている。
+//     P8 バーの文言（送信が止まっている／いない）が、実際の状態と食い違わない（例外なし）。配信が続いているあいだはバーが出ている。
+//     P9 「成績の送信は止まっています」と出ていて、ログインOK・公開中なら、「QRを見せる」で送信が再開する（マニュアルの案内どおり）。
 //   ここで確かめないもの（live_resume_001.e2e.js が受け持つ）: 実際にページを開き直す動き・控えを保存できないとき・
 //     バックアップに控えが混ざらないこと・「停止」が接続待ちのあいだに「QRを見せる」で引き継ぎが済む順・開き直したあとに印が残ること。
 //   Supabase は使わない（差し替え）。架空の名前のみ。
@@ -42,7 +43,7 @@ const CTXS = [
 ];
 const TRIGGERS = ['boot', 'qr', 'online', 'input', 'all']; // all = 4 つが同時に重なる
 const MIDS = ['none', 'stop', 'stopFail', 'otherSave', 'otherResetMarked', 'otherResetBare', 'otherMarkOnly', 'thisRestore', 'toViewer', 'otherStopStartY'];
-const FINS = ['none', 'stop'];
+const FINS = ['none', 'stop', 'stopFail'];
 const cases = [];
 for (const c of CTXS) for (const t of TRIGGERS) for (const m of MIDS) for (const f of FINS) {
   const gates = (c === CTXS[0]) ? ['public', 'client'] : ['public'];
@@ -131,7 +132,7 @@ const RUN = async (k) => {
   const midState = { active: liveIsActive(), has: liveHasSession() };
   // --- 最後の操作 ---
   let finStop = null;
-  if (k.fin === 'stop' && liveHasSession()) { if (stopAskedAt < 0) stopAskedAt = S.calls.length; finStop = await liveStopBroadcastUI(setSt); liveRefreshToggleUI(); await tick(15); }
+  if ((k.fin === 'stop' || k.fin === 'stopFail') && liveHasSession()) { if (stopAskedAt < 0) stopAskedAt = S.calls.length; S.stopError = (k.fin === 'stopFail'); finStop = await liveStopBroadcastUI(setSt); S.stopError = false; liveRefreshToggleUI(); await tick(15); }
   const recRaw = localStorage.getItem(KEY); let rec = null; try { rec = JSON.parse(recRaw); } catch (e) {}
   const out = {
     calls: S.calls.slice(), serverEnd: S.server, mid: midState, stopRes: stopRes, finStop: finStop, stopAskedAt: stopAskedAt,
@@ -140,6 +141,15 @@ const RUN = async (k) => {
     barShown: getComputedStyle(document.getElementById('live-bar')).display !== 'none', barMsg: document.getElementById('live-bar-status').textContent,
     btn: document.getElementById('liveToggleBtn').textContent
   };
+  // P9 用: 「成績の送信は止まっています」と出ている状態から「QRを見せる」で再開できるか（マニュアルの案内どおり）
+  out.qrTried = false;
+  if (out.has && !out.active && /成績の送信は止まっています/.test(out.barMsg) && !location.hash) {
+    out.qrTried = true; const n0 = S.calls.length;
+    document.getElementById('liveBarQrBtn').click(); await tick(40);
+    out.qrActive = liveIsActive(); out.qrPubs = S.calls.slice(n0).filter((c) => c.name === 'publish_live_snapshot').length;
+    out.qrBar = document.getElementById('live-bar-status').textContent;
+    const ov2 = document.getElementById('live-qr-overlay'); if (ov2 && ov2.parentNode) ov2.parentNode.removeChild(ov2);
+  }
   localStorage.removeItem(KEY); _liveResumePending = null;
   if (location.hash) { location.hash = ''; await tick(5); }
   return out;
@@ -159,7 +169,7 @@ const RUN = async (k) => {
     window.__baseState = localStorage.getItem(STORAGE_KEY);
   });
 
-  const viol = {}; let nViol = 0, nCase = 0, nP2 = 0;
+  const viol = {}; let nViol = 0, nCase = 0, nP2 = 0, nP9 = 0;
   const bad = (p, k, why) => { nViol++; const key = p; (viol[key] = viol[key] || []).push('[' + k.ctx.id + '｜' + k.trigger + '｜待ち=' + k.gate + '｜途中=' + k.mid + '｜最後=' + k.fin + '] ' + why); };
   for (const k of cases) {
     nCase++;
@@ -197,8 +207,13 @@ const RUN = async (k) => {
     // P8 バーの文言と実際の状態が食い違わない（マニュアルはこの文言で見分けさせている）
     const saysStopped = /成績の送信は止まっています|成績は送っていません/.test(r.barMsg);
     if (r.barShown && saysStopped && r.active) bad('P8 バーは「送信が止まっている」と言うのに、実際は送信中', k, r.barMsg);
-    if (r.barShown && r.has && !r.active && k.mid !== 'toViewer' && k.ctx.route === 'op' && !saysStopped && !/配信を停止でき|QRを表示できません/.test(r.barMsg)) bad('P8 送信が止まっているのに、バーがそう言わない', k, r.barMsg);
+    if (r.barShown && r.has && !r.active && k.mid !== 'toViewer' && k.ctx.route === 'op' && !saysStopped) bad('P8 送信が止まっているのに、バーがそう言わない', k, r.barMsg);
     if (r.has && k.ctx.route === 'op' && k.mid !== 'toViewer' && !r.barShown) bad('P8 配信が続いているのにバーが出ていない', k, '');
+    // P9 「成績の送信は止まっています」と出ていて、ログインOK・配信が公開中なら、「QRを見せる」で送信が再開する
+    if (r.qrTried && k.ctx.auth === 'ok' && r.serverEnd === 'public') {
+      nP9++;
+      if (!(r.qrActive && r.qrPubs >= 1)) bad('P9 「送信は止まっています」から「QRを見せる」で再開しない', k, r.barMsg + ' → ' + r.qrBar);
+    }
     // P5
     if (stops.some((c) => c.slug !== X)) bad('P5 控えと違う公開コードを止めた', k, stops.map((c) => c.slug).join(','));
     if (pubs.some((c) => c.slug !== X)) bad('P5 控えと違う公開コードへ送った', k, '');
@@ -210,11 +225,13 @@ const RUN = async (k) => {
   }
   const keys = Object.keys(viol);
   console.log('場面 ' + nCase + ' 通り（うち「送信が再開するはず」' + nP2 + ' 通り）');
-  for (const p of ['P1 送ってはいけないときに成績を送った', 'P1 停止を押したあとに成績を送った', 'P2 じゃまが無いのに送信が再開しない', 'P3 停止が通ったのに配信中の表示・送信の予約が残った', 'P3 停止が通ったのに控えが残った', 'P3 停止が通ったのにボタンが「開始」に戻らない', 'P3 ログインOKで停止を押したのに止まらない', 'P3 停止を押したのに停止を送っていない', 'P4 止められないはずの状況で「停止できた」ことになった', 'P4 配信が続いているのに控えが消えた', 'P4 控えがあるのに止めるボタンが出ない', 'P4 配信が続いているのに「停止しました」と出た', 'P8 バーは「送信が止まっている」と言うのに、実際は送信中', 'P8 送信が止まっているのに、バーがそう言わない', 'P8 配信が続いているのにバーが出ていない', 'P5 控えと違う公開コードを止めた', 'P5 控えと違う公開コードへ送った', 'P5 新しい配信を勝手に始めた', 'P6 別の画面が始めた配信の控えを消した', 'P7 「番号のみ」の配信で名前を送った']) {
+  for (const p of ['P1 送ってはいけないときに成績を送った', 'P1 停止を押したあとに成績を送った', 'P2 じゃまが無いのに送信が再開しない', 'P3 停止が通ったのに配信中の表示・送信の予約が残った', 'P3 停止が通ったのに控えが残った', 'P3 停止が通ったのにボタンが「開始」に戻らない', 'P3 ログインOKで停止を押したのに止まらない', 'P3 停止を押したのに停止を送っていない', 'P4 止められないはずの状況で「停止できた」ことになった', 'P4 配信が続いているのに控えが消えた', 'P4 控えがあるのに止めるボタンが出ない', 'P4 配信が続いているのに「停止しました」と出た', 'P8 バーは「送信が止まっている」と言うのに、実際は送信中', 'P8 送信が止まっているのに、バーがそう言わない', 'P8 配信が続いているのにバーが出ていない', 'P9 「送信は止まっています」から「QRを見せる」で再開しない', 'P5 控えと違う公開コードを止めた', 'P5 控えと違う公開コードへ送った', 'P5 新しい配信を勝手に始めた', 'P6 別の画面が始めた配信の控えを消した', 'P7 「番号のみ」の配信で名前を送った']) {
     const v = viol[p] || [];
     if (!v.length) console.log('  ✓ ' + p.replace(/^(P\d) /, '$1 違反なし: ') + '（全 ' + nCase + ' 通り）');
     else { console.log('  ✗ FAIL: ' + p + ' — ' + v.length + ' 通り'); v.slice(0, 6).forEach((x) => console.log('      ' + x)); }
   }
+  console.log('  （P9 を確かめた場面 ' + nP9 + ' 通り）');
+  if (nP9 < 8) { nViol++; console.log('  ✗ FAIL: P9 を確かめた場面が少なすぎる（' + nP9 + '）'); }
   if (nP2 < 8) { nViol++; console.log('  ✗ FAIL: 「送信が再開するはず」の場面が少なすぎる（' + nP2 + '）'); }
   if (errs.length) { nViol++; console.log('  ✗ FAIL: ページのエラー ' + errs[0]); } else console.log('  ✓ ページのエラーが無い');
   await browser.close();

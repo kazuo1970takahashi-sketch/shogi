@@ -16548,7 +16548,7 @@ function bindReportEvents(){
       liveResumeAdopt(function(msg){ lastQ=String(msg==null?'':msg); applyCloudStatus(document.getElementById('liveStatus'),msg); }).then(function(r){
         liveRefreshToggleUI();
         if(r&&r.ok){liveShowQrFullscreen();return;}
-        if(_liveResumePending)liveUpdateBar('⚠ QRを表示できません：'+lastQ);
+        if(_liveResumePending)liveUpdateBar('⚠ QRを表示できません：'+lastQ.replace(/^⚠\s*/,''));
       });
       return;
     }
@@ -17306,8 +17306,10 @@ function liveResumeAdoptBlocked(rec,setStatus,atEnd){
   if(typeof isScoreboardRoute==='function'&&isScoreboardRoute())return 'viewer';
   if(atEnd&&rec.stopAsked)return 'stop-asked';
   liveResumeSyncChanged(rec);
-  if(rec.changed){ setStatus('前の配信が続いています。大会のデータが入れ替わったので、成績は送っていません。「配信を停止」を押してください'); return 'changed-tournament'; }
+  // 理由が分かったら、誰が呼んだ場合でも、バーにその理由を出す（呼び出し側まかせにしない）。
+  if(rec.changed){ if(_liveResumePending===rec)liveUpdateBar(liveResumeBarMsg()); setStatus('前の配信が続いています。大会のデータが入れ替わったので、成績は送っていません。「配信を停止」を押してください'); return 'changed-tournament'; }
   rec.stale=!liveResumeStateIsLatest();
+  if(rec.stale&&_liveResumePending===rec)liveUpdateBar(liveResumeBarMsg());
   if(rec.stale){ setStatus(LIVE_RESUME_STALE_MSG+'。止めるときは「配信を停止」を押してください'); return 'stale-tab'; }
   return '';
 }
@@ -17421,6 +17423,12 @@ function liveUpdateBar(msg){
   bar.style.display='flex';
   // LIVE-RESUME-001: 控えを保存できていない配信は、送信のたびの更新でこの知らせが消えないよう、いつも先頭に出す。
   var m=String(msg==null?'':msg);
+  // 引き継ぎ待ち（配信は続いているが、この画面は成績を送っていない）のあいだは、どのお知らせにも、必ずそのことを書く。
+  //   マニュアルは「成績の送信は止まっています」「成績は送っていません」の文言で見分けさせている（文言と状態を 1 か所でそろえる）。
+  if(_liveResumePending&&!liveIsActive()){
+    if(!m)m=liveResumeBarMsg();
+    if(!/成績の送信は止まっています|成績は送っていません/.test(m))m+='（成績の送信は止まっています）';
+  }
   if(_liveResumeUnsaved&&liveIsActive()&&m.indexOf(LIVE_RESUME_UNSAVED_MSG)<0)m=LIVE_RESUME_UNSAVED_MSG+(m?'／'+m:'');
   if(st)st.textContent=m;
 }
