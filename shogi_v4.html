@@ -17250,7 +17250,7 @@ function liveCheckPublic(slug){
 }
 var LIVE_RESUME_BAR_MSG='⚠ アプリを開き直しました。前の配信は続いています（成績の送信は止まっています）';
 var LIVE_RESUME_CHANGED_MSG='⚠ 前の配信が続いています。大会のデータが入れ替わったので、成績は送っていません。「配信を停止」を押してください';
-var LIVE_RESUME_STALE_MSG='前の配信が続いています。別の画面（タブ）でこの大会が更新されているので、この画面からは成績を送っていません。この画面を使うときは、開き直してください';
+var LIVE_RESUME_STALE_MSG='⚠ 前の配信が続いています。別の画面（タブ）でこの大会が更新されているので、この画面からは成績は送っていません。この画面を使うときは、開き直してください';
 var LIVE_STOP_NOT_OWNER_MSG='⚠ 配信を停止できませんでした。配信は続いています。この配信を始めたクラブの幹事アカウントでログインし直してから、もう一度「配信を停止」を押してください';
 var _liveResumeBootRaw=null; // 起動時に読んだ大会データ（別の画面があとから保存したかを見分ける）
 function liveResumeBarMsg(){ var r=_liveResumePending; return (r&&r.changed)?LIVE_RESUME_CHANGED_MSG:((r&&r.stale)?LIVE_RESUME_STALE_MSG:LIVE_RESUME_BAR_MSG); }

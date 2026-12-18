@@ -296,6 +296,7 @@ const wait = (page, ms) => page.waitForTimeout(ms);
     Storage.prototype.setItem = orig;
   });
   u = await page.evaluate(UI);
+  ok(!/送信は止まっています|送っていません/.test(u.barMsg) && (await page.evaluate(() => window.__calls.some((c) => c.name === 'publish_live_snapshot'))), 'Q2 そのお知らせは「送信が止まっている」とは言わない。実際に成績は送られている（Codex 6巡目）');
   ok(u.active && !u.rec && /控えを保存できませんでした。アプリを閉じる前に、必ず「配信を停止」を押してください/.test(u.status) && /閉じる前に必ず「配信を停止」/.test(u.barMsg), 'Q1 控えを書けなかったら、配信欄とバーの両方に「閉じる前に必ず停止を」と出る');
   await page.click('#liveBarStopBtn'); await wait(page, 300);
 
@@ -378,7 +379,7 @@ const wait = (page, ms) => page.waitForTimeout(ms);
   });
   u = await page.evaluate(UI);
   ok(!stale.active && stale.has && stale.pubs === 0, 'S1 別の画面があとから保存していたら、引き継がず、この画面の古い成績を送らない');
-  ok(/別の画面（タブ）でこの大会が更新されているので、この画面からは成績を送っていません/.test(u.barMsg), 'S2 バーに、その理由と「開き直して」が出る');
+  ok(/別の画面（タブ）でこの大会が更新されているので、この画面からは成績は送っていません/.test(u.barMsg), 'S2 バーに、その理由と「開き直して」が出る');
   await page.evaluate(async () => { window.dispatchEvent(new Event('online')); await new Promise((r) => setTimeout(r, 400)); });
   ok((await page.evaluate(() => window.__calls.filter((c) => c.name === 'publish_live_snapshot').length)) === 0, 'S3 ネットがつながり直しても、古い成績は送らない');
   await page.click('#liveBarStopBtn'); await wait(page, 400);

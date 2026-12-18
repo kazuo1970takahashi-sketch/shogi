@@ -18,6 +18,7 @@
 //     P5 止める相手は、いつも控えの公開コード。新しい配信を勝手に始めない。
 //     P6 別の画面が始めた別の配信の控えは、消さない。
 //     P7 表示名は、控えより名前を出す側に変わらない。ページのエラーが無い。
+//     P8 バーの文言（送信が止まっている／いない）が、実際の状態と食い違わない。配信が続いているあいだはバーが出ている。
 //   ここで確かめないもの（live_resume_001.e2e.js が受け持つ）: 実際にページを開き直す動き・控えを保存できないとき・
 //     バックアップに控えが混ざらないこと・「停止」が接続待ちのあいだに「QRを見せる」で引き継ぎが済む順・開き直したあとに印が残ること。
 //   Supabase は使わない（差し替え）。架空の名前のみ。
@@ -136,6 +137,7 @@ const RUN = async (k) => {
     calls: S.calls.slice(), serverEnd: S.server, mid: midState, stopRes: stopRes, finStop: finStop, stopAskedAt: stopAskedAt,
     active: liveIsActive(), has: liveHasSession(), rec: rec, timer: _livePublishTimer != null, modeNow: _liveDisplayMode,
     status: document.getElementById('liveStatus').textContent,
+    barShown: getComputedStyle(document.getElementById('live-bar')).display !== 'none', barMsg: document.getElementById('live-bar-status').textContent,
     btn: document.getElementById('liveToggleBtn').textContent
   };
   localStorage.removeItem(KEY); _liveResumePending = null;
@@ -192,6 +194,11 @@ const RUN = async (k) => {
     if (stopPressed && canStop && k.fin === 'stop' && !lastStopOk && r.serverEnd !== 'ended') bad('P3 ログインOKで停止を押したのに止まらない', k, r.status);
     if (stopPressed && canStop && k.fin === 'stop' && k.mid !== 'otherStopStartY' && !stops.length && k.ctx.server !== 'ended') bad('P3 停止を押したのに停止を送っていない', k, r.status);
     if (/配信を停止しました/.test(r.status) && r.serverEnd === 'public') bad('P4 配信が続いているのに「停止しました」と出た', k, '');
+    // P8 バーの文言と実際の状態が食い違わない（マニュアルはこの文言で見分けさせている）
+    const saysStopped = /成績の送信は止まっています|成績は送っていません/.test(r.barMsg);
+    if (r.barShown && saysStopped && r.active) bad('P8 バーは「送信が止まっている」と言うのに、実際は送信中', k, r.barMsg);
+    if (r.barShown && r.has && !r.active && k.mid !== 'toViewer' && k.ctx.route === 'op' && !saysStopped && !/配信を停止でき|QRを表示できません/.test(r.barMsg)) bad('P8 送信が止まっているのに、バーがそう言わない', k, r.barMsg);
+    if (r.has && k.ctx.route === 'op' && k.mid !== 'toViewer' && !r.barShown) bad('P8 配信が続いているのにバーが出ていない', k, '');
     // P5
     if (stops.some((c) => c.slug !== X)) bad('P5 控えと違う公開コードを止めた', k, stops.map((c) => c.slug).join(','));
     if (pubs.some((c) => c.slug !== X)) bad('P5 控えと違う公開コードへ送った', k, '');
@@ -203,7 +210,7 @@ const RUN = async (k) => {
   }
   const keys = Object.keys(viol);
   console.log('場面 ' + nCase + ' 通り（うち「送信が再開するはず」' + nP2 + ' 通り）');
-  for (const p of ['P1 送ってはいけないときに成績を送った', 'P1 停止を押したあとに成績を送った', 'P2 じゃまが無いのに送信が再開しない', 'P3 停止が通ったのに配信中の表示・送信の予約が残った', 'P3 停止が通ったのに控えが残った', 'P3 停止が通ったのにボタンが「開始」に戻らない', 'P3 ログインOKで停止を押したのに止まらない', 'P3 停止を押したのに停止を送っていない', 'P4 止められないはずの状況で「停止できた」ことになった', 'P4 配信が続いているのに控えが消えた', 'P4 控えがあるのに止めるボタンが出ない', 'P4 配信が続いているのに「停止しました」と出た', 'P5 控えと違う公開コードを止めた', 'P5 控えと違う公開コードへ送った', 'P5 新しい配信を勝手に始めた', 'P6 別の画面が始めた配信の控えを消した', 'P7 「番号のみ」の配信で名前を送った']) {
+  for (const p of ['P1 送ってはいけないときに成績を送った', 'P1 停止を押したあとに成績を送った', 'P2 じゃまが無いのに送信が再開しない', 'P3 停止が通ったのに配信中の表示・送信の予約が残った', 'P3 停止が通ったのに控えが残った', 'P3 停止が通ったのにボタンが「開始」に戻らない', 'P3 ログインOKで停止を押したのに止まらない', 'P3 停止を押したのに停止を送っていない', 'P4 止められないはずの状況で「停止できた」ことになった', 'P4 配信が続いているのに控えが消えた', 'P4 控えがあるのに止めるボタンが出ない', 'P4 配信が続いているのに「停止しました」と出た', 'P8 バーは「送信が止まっている」と言うのに、実際は送信中', 'P8 送信が止まっているのに、バーがそう言わない', 'P8 配信が続いているのにバーが出ていない', 'P5 控えと違う公開コードを止めた', 'P5 控えと違う公開コードへ送った', 'P5 新しい配信を勝手に始めた', 'P6 別の画面が始めた配信の控えを消した', 'P7 「番号のみ」の配信で名前を送った']) {
     const v = viol[p] || [];
     if (!v.length) console.log('  ✓ ' + p.replace(/^(P\d) /, '$1 違反なし: ') + '（全 ' + nCase + ' 通り）');
     else { console.log('  ✗ FAIL: ' + p + ' — ' + v.length + ' 通り'); v.slice(0, 6).forEach((x) => console.log('      ' + x)); }
