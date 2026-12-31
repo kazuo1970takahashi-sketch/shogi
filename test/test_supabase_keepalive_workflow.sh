@@ -69,7 +69,7 @@ begin
   triggers = doc.fetch(true)
   raise 'onがmapでない' unless triggers.is_a?(Hash)
   require_exact(triggers.keys, ['schedule', 'workflow_dispatch'], 'trigger keys')
-  require_exact(triggers['schedule'], [{'cron' => '17 21 * * 0,2,4'}], 'schedule')
+  require_exact(triggers['schedule'], [{'cron' => '17 21 * * *'}], 'schedule')
   require_exact(triggers['workflow_dispatch'], nil, 'workflow_dispatch')
 
   require_exact(doc['permissions'], {'contents' => 'read'}, 'permissions')
@@ -414,16 +414,16 @@ else
 fi
 
 # -----------------------------------------------------------------------------
-# 8. cron の固定（週3回：17 21 * * 0,2,4）
+# 8. cron の固定（毎日：17 21 * * *）
 #    schedule は本 workflow の SLO を規定する重要パラメータ。
 #    誤って書き換えると pause 検知の間隔が伸びるため文字列一致で凍結する。
 # -----------------------------------------------------------------------------
 echo ""
 echo "【8】cron 表現の凍結"
-if grep -qE "cron:[[:space:]]*'17 21 \* \* 0,2,4'" "$WF_EFF"; then
-  ok "cron は '17 21 * * 0,2,4'（JST 月・水・金 06:17）で凍結"
+if grep -qE "cron:[[:space:]]*'17 21 \* \* \*'" "$WF_EFF"; then
+  ok "cron は '17 21 * * *'（JST 毎日 06:17）で凍結"
 else
-  ng "cron が '17 21 * * 0,2,4' でない（週3回の冗長度が崩れる可能性）"
+  ng "cron が '17 21 * * *' でない（毎日の実行予定を確認）"
 fi
 
 echo ""
