@@ -61,6 +61,7 @@
       "players": {
         "A": [
           {
+            "city": "",
             "cls": "A",
             "entry_no": 1,
             "grade": "ippan",
@@ -70,6 +71,7 @@
             "yomi": "かくういちろう"
           },
           {
+            "city": "",
             "cls": "A",
             "entry_no": 2,
             "grade": "ippan",
@@ -79,6 +81,7 @@
             "yomi": ""
           },
           {
+            "city": "",
             "cls": "A",
             "entry_no": 3,
             "grade": "chu",
@@ -88,6 +91,7 @@
             "yomi": "かくうさぶろう"
           },
           {
+            "city": "",
             "cls": "A",
             "entry_no": 4,
             "grade": "ippan",
@@ -168,6 +172,7 @@
       "C": 2,
       "H": 0,
       "p": {
+        "city": "",
         "cls": "A",
         "entry_no": 1,
         "grade": "ippan",
@@ -184,6 +189,7 @@
       "C": 0,
       "H": 0,
       "p": {
+        "city": "",
         "cls": "A",
         "entry_no": 2,
         "grade": "ippan",
@@ -200,6 +206,7 @@
       "C": 0,
       "H": 0,
       "p": {
+        "city": "",
         "cls": "A",
         "entry_no": 4,
         "grade": "ippan",
@@ -216,6 +223,7 @@
       "C": 0,
       "H": 0,
       "p": {
+        "city": "",
         "cls": "A",
         "entry_no": 3,
         "grade": "chu",
@@ -275,6 +283,7 @@
   },
   "getTopPlayers__A": [
     {
+      "city": "",
       "grade": "ippan",
       "member": "member",
       "name": "架空一郎",
@@ -282,6 +291,7 @@
       "yomi": "かくういちろう"
     },
     {
+      "city": "",
       "grade": "ippan",
       "member": "member",
       "name": "架空二郎",
@@ -289,6 +299,7 @@
       "yomi": ""
     },
     {
+      "city": "",
       "grade": "ippan",
       "member": "member",
       "name": "架空四郎",
@@ -393,6 +404,7 @@
       "players": {
         "A": [
           {
+            "city": "",
             "cls": "A",
             "entry_no": 1,
             "grade": "ippan",
@@ -402,6 +414,7 @@
             "yomi": "かくういちろう"
           },
           {
+            "city": "",
             "cls": "A",
             "entry_no": 2,
             "grade": "ippan",
@@ -411,6 +424,7 @@
             "yomi": ""
           },
           {
+            "city": "",
             "cls": "A",
             "entry_no": 3,
             "grade": "chu",
@@ -420,6 +434,7 @@
             "yomi": "かくうさぶろう"
           },
           {
+            "city": "",
             "cls": "A",
             "entry_no": 4,
             "grade": "ippan",
