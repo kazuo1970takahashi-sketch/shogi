@@ -20,7 +20,7 @@ ok(RAW.indexOf('html+=buildPlayerAttrDisplayHtml(f.p);')>=0,'S3 結果一覧(SP 
 ok(RAW.indexOf("withdrawMarkHtml(f.p.id,cls)+buildPlayerAttrDisplayHtml(f.p)+'</td>'")>=0,'S4 結果一覧(PC 表)氏名セルへ結線');
 ok(RAW.indexOf('var attrHtml=buildReportWinnerKindGradeHtml(p);')>=0,'S5 報告書 rankRow が member/grade 補助行を使う');
 ok(RAW.indexOf('var cityStr=p?buildEntryAttrSnapshot(p).city:'+"''"+';')>=0,'S6 報告書 rankRow が city を専用列へ');
-ok(/result\.push\(\{rank:i\+1,name:finals\[i\]\.p\.name,yomi:[\s\S]{0,80}member:finals\[i\]\.p\.member,grade:finals\[i\]\.p\.grade,city:finals\[i\]\.p\.city\}\)/.test(RAW),'S7 getTopPlayers が member/grade/city を搬送');
+ok(/result\.push\(\{rank:ranks\[i\],name:finals\[i\]\.p\.name,yomi:[\s\S]{0,80}member:finals\[i\]\.p\.member,grade:finals\[i\]\.p\.grade,city:finals\[i\]\.p\.city\}\)/.test(RAW),'S7 getTopPlayers が member/grade/city を搬送');
 ok(RAW.indexOf('buildEntryAttrDisplayHtml(buildEntryAttrSnapshot(player), null)')>=0,'S8 当日表示はクラウドと同一 HTML ヘルパ再利用');
 
 // ---- 実行: 純関数 GOLDEN ----

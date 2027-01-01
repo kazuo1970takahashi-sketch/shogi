@@ -110,7 +110,7 @@ assert(env.HELP_TEXTS && typeof env.HELP_TEXTS==='object', 'R1 HELP_TEXTS レジ
 const rep = env.HELP_TEXTS && env.HELP_TEXTS['report'];
 assert(!!rep && typeof rep==='object', 'R2 report トピックが存在する');
 assert(rep && rep.title==='報告書の作り方ヘルプ', 'R3 report の title が承認済み「報告書の作り方ヘルプ」');
-assert(rep && Array.isArray(rep.lines) && rep.lines.length===6, 'R4 report の lines が承認済み6項目の配列');
+assert(rep && Array.isArray(rep.lines) && rep.lines.length===7, 'R4 report の lines が7項目の配列（承認済み6項目＋REPORT-TIE-WINNERS-001 の同順位の説明）');
 const rj = rep ? rep.lines.join('\n') : '';
 assert(rj.indexOf('空欄でも既定値')>=0, 'R5 (1)空欄でも既定値で出力される説明を含む');
 assert(rj.indexOf('自動で「報告書」が付き')>=0 && rj.indexOf('二重')>=0, 'R6 (2)大会名に自動「報告書」付与・二重注意を含む');
@@ -118,6 +118,7 @@ assert(rj.indexOf('賞金額')>=0 && rj.indexOf('収支')>=0 && rj.indexOf('0 �
 assert(rj.indexOf('担当役員')>=0 && rj.indexOf('申し送り')>=0, 'R8 (4)担当役員・申し送りは運営記録欄の説明を含む');
 assert(rj.indexOf('PDFとして保存')>=0 && rj.indexOf('印刷用ページ')>=0, 'R9 (5)印刷/PDF保存の操作説明を含む');
 assert(rj.indexOf('目で確認')>=0, 'R10 (6)出力後の目視確認を促す説明を含む');
+assert(rj.indexOf('同じ欄に全員が載ります')>=0 && rj.indexOf('くじ引き')>=0, 'R10b (7)同順位の人の載り方と、くじ引きで決めたときの書き足しの説明を含む');
 // 第1スライス（first-round）を壊していない
 assert(env.HELP_TEXTS && env.HELP_TEXTS['first-round'] && Array.isArray(env.HELP_TEXTS['first-round'].lines), 'R11 #309 first-round トピックは非劣化で残る');
 
