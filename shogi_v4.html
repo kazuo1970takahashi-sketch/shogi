@@ -1980,6 +1980,9 @@ function normalizeState(raw){
       // FURIGANA-MVP-001: ふりがな（任意・既定 ''）。既存 player.yomi があれば保持、無ければ '' 補完。
       //   member_id / city と同じ「読込時 default 補完」パターン。schema_version は新設しない。
       pp.yomi=(p&&typeof p.yomi==='string')?p.yomi:'';
+      // PLAYER-CITY-PERSIST-001: 市町村（受付した時点の値）。ここで写していなかったため、再読み込み・復元のたびに
+      //   消え、最終結果・報告書・クラウドの大会記録で空欄になっていた。不在・不正値は '' 補完（名簿からは補わない）。
+      pp.city=normalizeCity(p&&p.city);
       // A-5.1 §11.8 + #276: entry_no を永続化（欠番維持・衝突回避）。
       //   明示の有効値（正の整数）は一旦そのまま取り込み、不在/無効は null として
       //   後段の reconcileEntryNos でクラス単位に「正の整数・一意」へ正規化する。
@@ -11631,6 +11634,7 @@ var HELP_TEXTS={
       '賞金額は会場の収支計算に使われます。賞金を出さない大会は 0 と入れてください。',
       '担当役員・申し送り事項は、その日の運営記録として残したいことを書く欄です（なければ空欄でOK）。',
       '「報告書を印刷 / PDF保存」を押すと印刷用ページが開きます。プリンタの代わりに「PDFとして保存」を選べばファイルになります。',
+      '入賞者の欄：同順位の人がいるときは、同じ欄に全員が載ります（次の欄は「同順位のため該当なし」になります）。くじ引きなどで順位を決めたときは、印刷した報告書に書き足してください。',
       '出力したら、日時・参加人数・収支が合っているか必ず目で確認してください。'
     ]
   },
@@ -15306,12 +15310,21 @@ function printPairings(){
   setTimeout(function(){URL.revokeObjectURL(url);},60000);
 }
 
+// REPORT-TIE-WINNERS-001: 報告書の入賞者（表示順位が 3 位までの人を全員）。
+//   旧実装は並びの上から 3 人に 1・2・3 位を振っており、同順位でも登録順で「優勝」「準優勝」に分かれ、
+//   3 人を超えた同順位の人は載らなかった。順位は画面と同じ computeDisplayRanks（同順位は欠番方式）を使う。
+//   1 局も終わっていないクラスは全員が同じ成績（＝全員 1 位）になるので、入賞者なしとする。
 function getTopPlayers(cls){
   var finals=calcFinal(cls);
+  var ranks=computeDisplayRanks(finals,cls);
   var result=[];
-  for(var i=0;i<Math.min(3,finals.length);i++){
-    // FURIGANA-VIEW-002: 報告書の入賞者ルビ用に yomi も持たせる（空は ''）。rank/name は不変。
-    result.push({rank:i+1,name:finals[i].p.name,yomi:(typeof finals[i].p.yomi==='string')?finals[i].p.yomi:'',member:finals[i].p.member,grade:finals[i].p.grade,city:finals[i].p.city}); // #607 Phase2-2: 会員属性を帳票入賞者へ搬送
+  var anyPlayed=false;
+  for(var k=0;k<finals.length;k++){if(finals[k].played>0){anyPlayed=true;break;}}
+  if(!anyPlayed)return result;
+  for(var i=0;i<finals.length;i++){
+    if(ranks[i]>3)break;
+    // FURIGANA-VIEW-002: 報告書の入賞者ルビ用に yomi も持たせる（空は ''）。
+    result.push({rank:ranks[i],name:finals[i].p.name,yomi:(typeof finals[i].p.yomi==='string')?finals[i].p.yomi:'',member:finals[i].p.member,grade:finals[i].p.grade,city:finals[i].p.city}); // #607 Phase2-2: 会員属性を帳票入賞者へ搬送
   }
   return result;
 }
@@ -15387,17 +15400,29 @@ function buildReportHtml(){
   //   既存 rankRow() は label 引数を escapeHtml していなかったため、本 PR から rankRow 内側で
   //   label も escapeHtml し、外側 caller では escape 前の生の className 文字列を渡す。
   //   こうすることで XSS 安全性を強化しつつ既存 A/B 大会の見た目変化はラベルだけに留める。
-  function rankRow(label,players,idx){
-    var p=players[idx];
+  // REPORT-TIE-WINNERS-001: p = 1 人ぶん（無ければ空欄の行）。rowspan = 同順位の人数（1 人なら付けない）、
+  //   0 = 同順位の 2 人目以降（左の見出しは 1 人目の行が縦につながる）。emptyText = 人がいない理由。
+  function rankRow(label,p,rowspan,emptyText){
     var name=p?p.name:'';
     // FURIGANA-VIEW-002: 入賞者氏名にルビ（空 yomi は氏名のみ）。ラベルは従来どおり escapeHtml。
-    var nameHtml=playerNameRubyHtml(name,p?p.yomi:'');
+    var nameHtml=p?playerNameRubyHtml(name,p.yomi):escapeHtml(emptyText||'');
     // MEMBER-ATTR-SNAPSHOT-001 (#607) Phase2-2: 入賞者の会員属性（支部員区分/会費区分＝氏名下補助行・市町村＝専用列を埋める）。
     var attrHtml=buildReportWinnerKindGradeHtml(p);
     var cityStr=p?buildEntryAttrSnapshot(p).city:'';
-    return '<tr><td style="padding:6px 10px;border:1px solid #999;background:#f0f0f0;font-weight:bold">'+escapeHtml(label)+'</td>'
+    var labelHtml=(rowspan===0)?'':'<td'+(rowspan>1?' rowspan="'+rowspan+'"':'')+' style="padding:6px 10px;border:1px solid #999;background:#f0f0f0;font-weight:bold">'+escapeHtml(label)+'</td>';
+    return '<tr>'+labelHtml
       +'<td style="padding:6px 10px;border:1px solid #999;">'+nameHtml+attrHtml+'</td>'
       +'<td style="padding:6px 10px;border:1px solid #999;">'+escapeHtml(cityStr)+'</td></tr>';
+  }
+  // REPORT-TIE-WINNERS-001: 1 つの賞（優勝=1・準優勝=2・3位=3）の行。同順位なら全員を 1 人 1 行で載せる。
+  //   その順位の人がいないとき、上の順位に 2 人以上いるためなら理由を書く。人数が足りないだけなら空欄（従来どおり）。
+  function rankRows(label,top,rank){
+    var at=[],above=0;
+    for(var i=0;i<top.length;i++){if(top[i].rank===rank)at.push(top[i]);else if(top[i].rank<rank)above++;}
+    if(!at.length)return rankRow(label,null,1,above>=rank?'同順位のため該当なし':'');
+    var html='';
+    for(var j=0;j<at.length;j++)html+=rankRow(label,at[j],j===0?at.length:0);
+    return html;
   }
   function buildClassRankRows(classes){
     // REPORT-UX-002 (Codex Should Fix):
@@ -15414,9 +15439,9 @@ function buildReportHtml(){
       var label=getReportClassLabel(c);
       if(!label)continue;
       var top=getTopPlayers(c.id);
-      rows+=rankRow(label+'優勝',top,0);
-      rows+=rankRow(label+'準優勝',top,1);
-      rows+=rankRow(label+'3位',top,2);
+      rows+=rankRows(label+'優勝',top,1);
+      rows+=rankRows(label+'準優勝',top,2);
+      rows+=rankRows(label+'3位',top,3);
     }
     return rows;
   }
@@ -19119,6 +19144,10 @@ function renderHistoryDetail(tid){
 //     （リセット・バックアップの対象外＝大会データを消しても同じお知らせが出直さない）。
 // ============================================================
 var RELEASE_NOTES=[
+  { v:166, date:'2027-01-01', items:[
+    'アプリを開き直すと、その大会の参加者の市町村が消えて、最終結果と報告書で空欄になることがあったのを直しました。',
+    '報告書の入賞者の欄で、同順位の人が「優勝」と「準優勝」に分かれて載っていたのを直しました。同順位の人は、同じ欄に全員が載ります。'
+  ]},
   { v:165, date:'2026-12-18', items:[
     '運営サイトとマニュアルの文章を読みやすく直しました（「。」の付け方と文末の形をそろえ、読む人に要らない言葉を消しました）。',
     '運営サイトの説明を、いまのアプリに合わせました（人数が奇数のときは不戦勝になること、回戦数は4回戦に限らないこと など）。',
