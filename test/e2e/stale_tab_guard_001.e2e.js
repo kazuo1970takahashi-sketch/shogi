@@ -66,6 +66,16 @@ const INIT = () => {
   ok(await disk(a) === 2 && !!(await notice(a)), 'A8 読み込んだあとは続きを入力でき（2回戦ぶん保存）、今度は1つ目が止まる');
   await w.ctx.close();
 
+  // 確認画面を出しているあいだに、別の画面が更新した（Codex #1029 P2）
+  for (const key of ['Enter', 'Space']) {
+    w = await world(); a = await w.open(); await setup(a); b = await w.open();
+    await b.evaluate(() => { appConfirm('架空の確認', (v) => { if (v) localStorage.setItem('__confirmed', '1'); }); }); await b.waitForTimeout(150);
+    await winRound(a); await b.waitForTimeout(200);
+    await b.evaluate(() => { window.__old = 1; }); await b.focus('#stale-tab-reload'); await b.keyboard.press(key); await b.waitForTimeout(700);
+    ok(await b.evaluate(() => !window.__old && localStorage.getItem('__confirmed') === null && state.results.A.length === 1), 'A9 確認画面の上に案内が出ても、' + key + ' は読み込み直しだけで、うしろの確認を承認しない');
+    await w.ctx.close();
+  }
+
   console.log('【B. 知らせを取りこぼした画面でも、上書きしない】');
   w = await world(); a = await w.open(); await setup(a); b = await w.open(); await miss(b); await winRound(a); await b.waitForTimeout(150);
   ok(!(await notice(b)), 'B0 前提: 知らせは届いていない');
@@ -131,6 +141,23 @@ const INIT = () => {
   ok(!(await notice(sb)) && await sb.evaluate(() => state.results.A.length) === 1, 'E5 スマホ星取表の画面には案内を出さず、いままでどおり自動で更新される');
   await sb.evaluate(() => { location.hash = ''; }); await sb.waitForTimeout(250);
   ok(!(await notice(sb)), 'E6 星取表の画面から運営の画面に戻っても、最新なら案内は出ない');
+  await w.ctx.close();
+  // 保存できない端末（Codex #1029 P1）
+  for (const mode of ['silent', 'throw']) {
+    w = await world(); a = await w.open(); await setup(a); await winRound(a);
+    await a.evaluate((m) => { const real = Storage.prototype.setItem; window.__heal = () => { Storage.prototype.setItem = real; }; Storage.prototype.setItem = function (k, v) { if (k === 'shogi_v4') { if (m === 'throw') throw new DOMException('x', 'QuotaExceededError'); return; } return real.call(this, k, v); }; }, mode);
+    await tapWin(a); await a.click('#wb_A_1_p2'); await a.waitForTimeout(150); const quiet = !(await notice(a));
+    await a.evaluate(() => { window.__heal(); save(); });
+    ok(quiet && !(await notice(a)) && await a.evaluate(() => localStorage.getItem('shogi_v4') === JSON.stringify(state)), 'E8 保存に失敗しても（' + mode + '）案内は出ず、直ったら入力がそのまま保存される');
+    await w.ctx.close();
+  }
+  // 古い保存場所（shogi_v3）だけに大会があり、もう書き込めない端末
+  w = await world(); a = await w.open(); await setup(a); await winRound(a);
+  await a.evaluate(() => { const r = localStorage.getItem('shogi_v4'); localStorage.clear(); localStorage.setItem('shogi_v3', r); }); await a.reload(); await a.waitForTimeout(450);
+  const had = await a.evaluate(() => state.players.A.length);
+  await a.evaluate(() => { localStorage.removeItem('shogi_v4'); Storage.prototype.setItem = function () { throw new DOMException('x', 'QuotaExceededError'); }; });
+  await a.evaluate(() => resetAll()); await a.waitForTimeout(150); await okModal(a); await a.reload(); await a.waitForTimeout(450);
+  ok(had === 4 && await a.evaluate(() => (state.players.A || []).length === 0 && localStorage.getItem('shogi_v3') === null), 'E9 書き込めない端末でも、全リセットした大会は開き直しても戻ってこない');
   await w.ctx.close();
   // この端末でまだ何も保存していないとき
   w = await world(); a = await w.open(); b = await w.open(); await miss(b);

@@ -1266,7 +1266,7 @@ function restoreTournamentRaw(prevRaw){
   }catch(e){return false;}
   var back=null;
   try{back=localStorage.getItem(STORAGE_KEY);}catch(e){return false;}
-  if(_storeSeenRaw!==undefined)storeMarkSeen(back); // STALE-TAB-GUARD-001: 自分で書き戻した
+  storeMarkWritten(typeof prevRaw==='string'?prevRaw:null); // STALE-TAB-GUARD-001: 自分で書き戻した
   if(typeof prevRaw==='string')return back===prevRaw;
   return back===null||back==='';
 }
@@ -2292,10 +2292,16 @@ var STORE_RESET_KEY='shogi_v4_reset_mark';
 var _storeSeenRaw;        // undefined=まだ読んでいない（この間は判定しない）／null=保存データなし
 var _storeSeenReset=null;
 function storeMarkSeen(raw){ _storeSeenRaw=raw; try{_storeSeenReset=localStorage.getItem(STORE_RESET_KEY);}catch(e){} }
+// 自分が書いた（消した＝null）あとに呼ぶ。本当にそうなっているときだけ覚える。
+//   「書けたのに残らない」端末で、残っていない値を覚えると、画面が 1 つでも「別の画面が更新した」と取り違えるため。
+function storeMarkWritten(raw){
+  if(_storeSeenRaw===undefined)return;
+  try{ if(localStorage.getItem(STORAGE_KEY)===raw)storeMarkSeen(raw); }catch(e){}
+}
 // 全リセットの印。別の画面が「保存領域が消えただけ」と取り違えて、前の大会を保存し直さないように。
 function storeMarkReset(){
-  localStorage.setItem(STORE_RESET_KEY,String(Date.now())+'-'+String(Math.random()).slice(2,8));
-  if(_storeSeenRaw!==undefined)storeMarkSeen(null);
+  try{localStorage.setItem(STORE_RESET_KEY,String(Date.now())+'-'+String(Math.random()).slice(2,8));}catch(e){} // 書けなくても、リセットは止めない
+  storeMarkWritten(null);
 }
 function storeIsStale(){
   if(_storeSeenRaw===undefined)return false;
@@ -2339,8 +2345,10 @@ function showStaleTabNotice(lost){
   // うしろの画面を、キーボードでも操作できないようにする（ブラウザ自身のショートカットは通す）。
   window.addEventListener('keydown',function(e){
     if(e.metaKey||e.ctrlKey||e.altKey||/^F\d+$/.test(e.key||''))return;
-    if(e.target===btn&&(e.key==='Enter'||e.key===' '))return;
+    // ボタンの Enter・スペースもここで受ける。通すと、うしろに残っている確認画面の「OK」が押されるため。
+    var go=e.target===btn&&!e.repeat&&(e.key==='Enter'||e.key===' ');
     e.preventDefault(); e.stopImmediatePropagation(); try{btn.focus();}catch(eF){}
+    if(go)btn.click();
   },true);
   try{btn.focus();}catch(eF2){}
 }
@@ -2358,7 +2366,7 @@ function save(){
   try{
     var _json=JSON.stringify(state);
     localStorage.setItem(STORAGE_KEY,_json);
-    if(_storeSeenRaw!==undefined)storeMarkSeen(_json);
+    storeMarkWritten(_json);
     // SAVE-STATUS-BAR-001: 自動保存成功（setItem が throw しなかった）時刻を記録（分単位スロットル・fail-soft）。
     //   iOS プライベート等「書けたのに残らない」ケースは検知対象外（既存の ⚠ピル/storage-warn が担当）。
     markAutosaveStatus();
@@ -15754,7 +15762,7 @@ function undoLastReset(){
       var _expect=JSON.stringify(state);
       localStorage.setItem(STORAGE_KEY,_expect);
       _undoPersisted=(localStorage.getItem(STORAGE_KEY)===_expect);
-      if(_storeSeenRaw!==undefined)storeMarkSeen(localStorage.getItem(STORAGE_KEY)); // STALE-TAB-GUARD-001
+      storeMarkWritten(_expect); // STALE-TAB-GUARD-001
     }catch(e){ _undoPersisted=false; }
     // ★ 書けていないときは UNDO_KEY を消さない。消すとやり直しの手段が無くなる。
     if(_undoPersisted){ try{ localStorage.removeItem(UNDO_KEY); }catch(e){} }
@@ -15825,7 +15833,7 @@ function retrySaveRestoredState(){
   try{
     localStorage.setItem(STORAGE_KEY,_expect);
     _saved=(localStorage.getItem(STORAGE_KEY)===_expect);   // throw しない故障も見る
-    if(_storeSeenRaw!==undefined)storeMarkSeen(localStorage.getItem(STORAGE_KEY)); // STALE-TAB-GUARD-001
+    storeMarkWritten(_expect); // STALE-TAB-GUARD-001
   }catch(e){ _saved=false; }
   if(!_saved){
     showResetUndoBanner('まだこの端末に保存できません。閉じる前に「バックアップ」でデータを控えてください','err','retry');
@@ -15931,8 +15939,8 @@ function resetAll(){
   _pendingNewYomi={};liveResumeMarkChanged(); /* LIVE-RESUME-001: 大会が入れ替わった＝開き直したあと、前の公開コードへ別の大会の成績を送らない */_yomiAutoBuffer='';_yomiManuallyEdited=false;
   try{
     // 仕様書 3.4.1 / §3.1.5: shogi_branch_master は絶対に消さない
-    localStorage.removeItem(STORAGE_KEY);storeMarkReset(); // STALE-TAB-GUARD-001
-    for(var i=0;i<LEGACY_STORAGE_KEYS.length;i++)localStorage.removeItem(LEGACY_STORAGE_KEYS[i]);
+    localStorage.removeItem(STORAGE_KEY);
+    for(var i=0;i<LEGACY_STORAGE_KEYS.length;i++)localStorage.removeItem(LEGACY_STORAGE_KEYS[i]);storeMarkReset(); // STALE-TAB-GUARD-001: 消して空きができてから印を書く
   }catch(e){}
   // 開きっぱなしのモーダルを閉じる
   // CHG-MODAL-FOCUS-TRAP-001 (#837): chg-modal は inert / keydown / フォーカス戻しがあるので専用の閉じ口を先に通す。
