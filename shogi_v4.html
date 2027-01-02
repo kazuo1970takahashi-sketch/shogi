@@ -1266,6 +1266,7 @@ function restoreTournamentRaw(prevRaw){
   }catch(e){return false;}
   var back=null;
   try{back=localStorage.getItem(STORAGE_KEY);}catch(e){return false;}
+  storeMarkWritten(typeof prevRaw==='string'?prevRaw:null); // STALE-TAB-GUARD-001: 自分で書き戻した
   if(typeof prevRaw==='string')return back===prevRaw;
   return back===null||back==='';
 }
@@ -2277,9 +2278,95 @@ function verifyWholeStatePersisted(){
   return actual===expect;
 }
 
-function save(){
+// ============================================================
+// STALE-TAB-GUARD-001: 同じブラウザの別の画面（タブ）が先に保存した成績を、古い画面が上書きしない。
+//   以前は、画面を 2 つ開いていると、古い画面で何か 1 つ操作しただけで、手元の古い大会データが丸ごと保存され、
+//   別の画面で確定した成績が消えた（ライブ配信中は、古い成績が配信もされた）。
+//   この画面が最後に読んだ・書いた保存データ（_storeSeenRaw）と、いま端末にある保存データを比べ、
+//   違っていたら「別の画面が更新した」とみなして、保存も配信もせず、読み込み直しを求める。
+//   見分けること: 保存データが「無い」だけのときは、別の画面の全リセット（STORE_RESET_KEY の印が変わる）のときだけ
+//     古いとみなす。ブラウザが保存領域を消しただけなら、この画面に残っている成績を保存し直せるようにする。
+//   保証しないこと: 別の端末・別のブラウザ（保存領域が別）。2 つの画面の入力を 1 つにまとめること。
+// ============================================================
+var STORE_RESET_KEY='shogi_v4_reset_mark';
+var _storeSeenRaw;        // undefined=まだ読んでいない（この間は判定しない）／null=保存データなし
+var _storeSeenReset=null;
+function storeMarkSeen(raw){ _storeSeenRaw=raw; try{_storeSeenReset=localStorage.getItem(STORE_RESET_KEY);}catch(e){} }
+// 自分が書いた（消した＝null）あとに呼ぶ。本当にそうなっているときだけ覚える。
+//   「書けたのに残らない」端末で、残っていない値を覚えると、画面が 1 つでも「別の画面が更新した」と取り違えるため。
+function storeMarkWritten(raw){
+  if(_storeSeenRaw===undefined)return;
+  try{ if(localStorage.getItem(STORAGE_KEY)===raw)storeMarkSeen(raw); }catch(e){}
+}
+// 全リセットの印。別の画面が「保存領域が消えただけ」と取り違えて、前の大会を保存し直さないように。
+function storeMarkReset(){
+  try{localStorage.setItem(STORE_RESET_KEY,String(Date.now())+'-'+String(Math.random()).slice(2,8));}catch(e){} // 書けなくても、リセットは止めない
+  storeMarkWritten(null);
+}
+function storeIsStale(){
+  if(_storeSeenRaw===undefined)return false;
   try{
-    localStorage.setItem(STORAGE_KEY,JSON.stringify(state));
+    var cur=localStorage.getItem(STORAGE_KEY);
+    if(cur===_storeSeenRaw)return false;
+    if(cur===null){ var mark=localStorage.getItem(STORE_RESET_KEY); return mark!==null&&mark!==_storeSeenReset; }
+    return cur!==JSON.stringify(state); // 中身が同じなら、読み込み直す必要はない
+  }catch(e){ return false; } // 読めない端末では、いままでどおり保存を試みる
+}
+// 古い画面なら、読み込み直しの案内を出して true。lost=true は「いまの操作を保存しなかった」とき。
+function staleTabBlock(lost){
+  if(!storeIsStale())return false;
+  showStaleTabNotice(lost===true);
+  return true;
+}
+var _staleTabLost=false;
+function staleTabMessage(){
+  var live=false; try{live=liveHasSession();}catch(e){}
+  return '別の画面（タブ）で、この大会が更新されました。\n\n'
+    +'この画面の内容は古いので、保存'+(live?'とライブ配信への送信':'')+'を止めています。「最新を読み込む」を押すと、続きから使えます。'
+    +(_staleTabLost?'\n\nいまの操作は保存していません。読み込んだあとで、もう一度入力してください。':'')
+    +'\n\nこのアプリは、1つの画面だけで使ってください。';
+}
+// 閉じるボタンは付けない（閉じて続けると、入力が保存されないため）。
+function showStaleTabNotice(lost){
+  if(lost)_staleTabLost=true;
+  if(typeof isScoreboardRoute==='function'&&isScoreboardRoute())return; // 閲覧専用の画面は、自分で読み込み直す
+  var old=document.getElementById('stale-tab-notice');
+  if(old){ var om=old.querySelector('.app-modal-msg'); if(om)om.textContent=staleTabMessage(); return; }
+  var ov=document.createElement('div');
+  ov.id='stale-tab-notice'; ov.className='app-modal-overlay no-print';
+  ov.setAttribute('role','alertdialog'); ov.setAttribute('aria-modal','true'); ov.setAttribute('aria-labelledby','stale-tab-msg');
+  ov.style.zIndex='99990';
+  var box=document.createElement('div'); box.className='app-modal-box';
+  var msg=document.createElement('div'); msg.className='app-modal-msg'; msg.id='stale-tab-msg'; msg.textContent=staleTabMessage();
+  var act=document.createElement('div'); act.className='app-modal-actions';
+  var btn=document.createElement('button'); btn.type='button'; btn.id='stale-tab-reload'; btn.className='btn-primary'; btn.textContent='最新を読み込む';
+  btn.onclick=function(){ location.reload(); };
+  act.appendChild(btn); box.appendChild(msg); box.appendChild(act); ov.appendChild(box); document.body.appendChild(ov);
+  // うしろの画面を、キーボードでも操作できないようにする（ブラウザ自身のショートカットは通す）。
+  window.addEventListener('keydown',function(e){
+    if(e.metaKey||e.ctrlKey||e.altKey||/^F\d+$/.test(e.key||''))return;
+    // ボタンの Enter・スペースもここで受ける。通すと、うしろに残っている確認画面の「OK」が押されるため。
+    var go=e.target===btn&&!e.repeat&&(e.key==='Enter'||e.key===' ');
+    e.preventDefault(); e.stopImmediatePropagation(); try{btn.focus();}catch(eF){}
+    if(go)btn.click();
+  },true);
+  try{btn.focus();}catch(eF2){}
+}
+// 別の画面の保存を知る: storage イベント。止まっていたタブは取りこぼすので、画面に戻ったときにも確かめる。
+function initStaleTabGuard(){
+  var check=function(){ staleTabBlock(false); };
+  window.addEventListener('storage',function(e){ if(!e||!e.key||e.key===STORAGE_KEY||e.key===STORE_RESET_KEY)check(); });
+  window.addEventListener('focus',check);
+  window.addEventListener('pageshow',check);
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden)check(); });
+  window.addEventListener('hashchange',check); // 閲覧専用の画面から運営の画面に戻ったとき
+}
+function save(){
+  if(staleTabBlock(true))return; // STALE-TAB-GUARD-001
+  try{
+    var _json=JSON.stringify(state);
+    localStorage.setItem(STORAGE_KEY,_json);
+    storeMarkWritten(_json);
     // SAVE-STATUS-BAR-001: 自動保存成功（setItem が throw しなかった）時刻を記録（分単位スロットル・fail-soft）。
     //   iOS プライベート等「書けたのに残らない」ケースは検知対象外（既存の ⚠ピル/storage-warn が担当）。
     markAutosaveStatus();
@@ -2318,6 +2405,7 @@ function load(){
   //   セッションごと最大 1 回。PARSE-MASTER-003 は保存ごとに発火しうる）。
   var keys=[STORAGE_KEY].concat(LEGACY_STORAGE_KEYS);
   var anyFailure=false;
+  try{storeMarkSeen(localStorage.getItem(STORAGE_KEY));}catch(eSeen){} // STALE-TAB-GUARD-001
   for(var i=0;i<keys.length;i++){
     var d=null;
     try{d=localStorage.getItem(keys[i]);}catch(e){anyFailure=true;continue;}
@@ -14676,6 +14764,7 @@ function importTournamentBackupFromText(text){
     : '現在の大会データを上書きしてバックアップを復元しますか？この操作は元に戻せません。';
   appConfirm(confirmMsg,function(ok){
     if(!ok)return;
+    if(staleTabBlock(true))return; // STALE-TAB-GUARD-001: 確認を出しているあいだに、別の画面が更新した
     try{
       // ★Codex 3巡目 P1 (r3773792291): appConfirm は非同期。確認モーダルを出している間に
       //   別の運営タブが同じ localStorage を更新していると、確認前に控えた生バイトは古い。
@@ -15652,6 +15741,7 @@ function cleanupStaleClassDom(keepClasses,extraCandidates){
 }
 
 function undoLastReset(){
+  if(staleTabBlock(true))return false; // STALE-TAB-GUARD-001
   try{
     var raw=localStorage.getItem(UNDO_KEY);
     if(!raw){ showMsg('元に戻せる直前のデータがありません','warn'); return false; }
@@ -15672,6 +15762,7 @@ function undoLastReset(){
       var _expect=JSON.stringify(state);
       localStorage.setItem(STORAGE_KEY,_expect);
       _undoPersisted=(localStorage.getItem(STORAGE_KEY)===_expect);
+      storeMarkWritten(_expect); // STALE-TAB-GUARD-001
     }catch(e){ _undoPersisted=false; }
     // ★ 書けていないときは UNDO_KEY を消さない。消すとやり直しの手段が無くなる。
     if(_undoPersisted){ try{ localStorage.removeItem(UNDO_KEY); }catch(e){} }
@@ -15734,6 +15825,7 @@ function showResetUndoBanner(msg,kind,action){
 //   undo 自体はメモリ上では成功しており、足りないのは端末への書き込みだけだから。
 //   こうすると、失敗のあとに加えた変更（参加者の追加・勝敗の入力）を巻き戻さない。
 function retrySaveRestoredState(){
+  if(staleTabBlock(true))return false; // STALE-TAB-GUARD-001
   var _expect='';
   try{ _expect=JSON.stringify(state); }
   catch(e){ showResetUndoBanner('保存できませんでした（データを文字列にできませんでした）。「バックアップ」でデータを控えてください','err','retry'); return false; }
@@ -15741,6 +15833,7 @@ function retrySaveRestoredState(){
   try{
     localStorage.setItem(STORAGE_KEY,_expect);
     _saved=(localStorage.getItem(STORAGE_KEY)===_expect);   // throw しない故障も見る
+    storeMarkWritten(_expect); // STALE-TAB-GUARD-001
   }catch(e){ _saved=false; }
   if(!_saved){
     showResetUndoBanner('まだこの端末に保存できません。閉じる前に「バックアップ」でデータを控えてください','err','retry');
@@ -15817,7 +15910,7 @@ function resetTournamentProgressOnly(){
 function resetAll(){
   // IN-APP-MODAL-001 (#606): native confirm→appConfirm（挙動同値）。破壊操作ゆえ danger:true（既定キャンセル）。
   appConfirm('参加者一覧・組み合わせ・勝敗結果を含む大会データをすべてリセットします。\n支部マスタとクラブ既定（大会名・会場・クラス構成など）は保持されます。',function(_ok){
-  if(!_ok)return;
+  if(!_ok||staleTabBlock(true))return; // STALE-TAB-GUARD-001
   var _snapOk=captureResetSnapshot('all');
   // CLUB-PROFILE-001: 実行時に localStorage から profile を読み直す（read-at-use）。
   //   起動時の1回読みだけだと「保存→即・全リセット」で古い既定が使われ、2タブ運用では
@@ -15847,7 +15940,7 @@ function resetAll(){
   try{
     // 仕様書 3.4.1 / §3.1.5: shogi_branch_master は絶対に消さない
     localStorage.removeItem(STORAGE_KEY);
-    for(var i=0;i<LEGACY_STORAGE_KEYS.length;i++)localStorage.removeItem(LEGACY_STORAGE_KEYS[i]);
+    for(var i=0;i<LEGACY_STORAGE_KEYS.length;i++)localStorage.removeItem(LEGACY_STORAGE_KEYS[i]);storeMarkReset(); // STALE-TAB-GUARD-001: 消して空きができてから印を書く
   }catch(e){}
   // 開きっぱなしのモーダルを閉じる
   // CHG-MODAL-FOCUS-TRAP-001 (#837): chg-modal は inert / keydown / フォーカス戻しがあるので専用の閉じ口を先に通す。
@@ -17731,6 +17824,7 @@ function liveSchedulePublish(){
 }
 function livePublishNow(){
   if(!liveIsActive())return Promise.resolve(false);
+  if(staleTabBlock(false))return Promise.resolve(false); // STALE-TAB-GUARD-001: 古い成績を配信しない
   if(_livePublishing){_livePublishQueued=true;return Promise.resolve(false);}
   var snap=null;
   try{snap=buildPublicLiveSnapshot(state,{display_mode:_liveDisplayMode});}
@@ -19144,7 +19238,10 @@ function renderHistoryDetail(tid){
 //     （リセット・バックアップの対象外＝大会データを消しても同じお知らせが出直さない）。
 // ============================================================
 var RELEASE_NOTES=[
-  { v:166, date:'', items:[
+  { v:167, date:'', items:[
+    'アプリを2つの画面（タブ）で開いていると、古いほうの画面の操作で、確定した成績が消えることがあったのを直しました。別の画面で更新されたときは、保存を止めて「最新を読み込む」ボタンを出します。'
+  ]},
+  { v:166, date:'2027-01-01', items:[
     'アプリを開き直すと、その大会の参加者の市町村が消えて、最終結果と報告書で空欄になることがあったのを直しました。',
     '報告書の入賞者の欄で、同順位の人が「優勝」と「準優勝」に分かれて載っていたのを直しました。同順位の人は、同じ欄に全員が載ります。'
   ]},
@@ -19411,6 +19508,7 @@ document.addEventListener('DOMContentLoaded',function(){
   initReleaseNotice(_hd);
   // LIVE-RESUME-001: 前の配信の控えがあれば引き継ぐ（状態の復元 initApp と、画面の振り分け initScoreboard のあと）。
   initLiveResume();
+  initStaleTabGuard(); // STALE-TAB-GUARD-001
 });
 </script>
 </body>
